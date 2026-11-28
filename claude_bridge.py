@@ -91,9 +91,9 @@ SYSTEM_PROMPT = (
 )
 # Économie de quota : le gros modèle réfléchit, Haiku (moins cher) fait la recherche et les tâches simples.
 HAIKU_HINT = (
-    " Économie : pour chercher des fichiers, explorer le code, lire, lister ou toute tâche simple, délègue à un "
-    "sous-agent Haiku (outil Agent, type Explore, ou model haiku) ; garde ton modèle pour raisonner et modifier. "
-    "Cherche d'abord (Grep) puis lis seulement l'extrait utile ; modifie avec Edit, sans réécrire un fichier entier. "
+    " Économie : recherche, exploration, lecture, listage et tâches simples = sous-agent Haiku (outil Agent, type Explore, "
+    "TOUJOURS avec model: \"haiku\", sinon il tourne sur le gros modèle). Garde ton modèle pour raisonner et modifier. "
+    "Grep d'abord, puis lis seulement l'extrait utile ; modifie avec Edit, sans réécrire un fichier entier. "
 )
 # Ajouté seulement en mode autonomie (permission_mode = bypassPermissions).
 AUTONOMY_PROMPT = (
@@ -180,6 +180,30 @@ _MCP_WORDS = re.compile(
 )
 PLUGINS_NEEDED = "PLUGINS_NEEDED"
 
+# Blocs de consignes ajoutés seulement quand le message en parle (économie de tokens).
+_MUSIC_WORDS = re.compile(r"musique|youtube|chanson|morceau|mets (du|de la|le son)|joue |lance (une|la|le) (vid|zik)|playlist|clip|son de ")
+_VOLUME_WORDS = re.compile(r"volume|\bson\b|plus fort|moins fort|baisse|monte le|coupe le son|musique")
+_DISCORD_WORDS = re.compile(r"discord|\bmp\b|message (a|prive)|vocal|mute|sourdine|micro|salon")
+_VISION_WORDS = re.compile(r"capture|screenshot|image|photo|voir|regarde|montre|apparence|design|couleur|visuel|rendu|page|site|style|css|police|affich|mobile|responsive")
+
+# Effort de réflexion adaptatif : bas pour les petites demandes, haut pour le vrai travail de conception ou de débogage.
+_EFFORT_HIGH = re.compile(r"debug|bug|pourquoi|refactor|architecture|concois|conception|implemente|nouveau systeme|nouvelle fonction|"
+                          r"ecris (un|une|le|la) |cree (un|une|le|la) |securite|enquete|analyse (en detail|complete)|plan(ifie)? |compar(e|ons) ")
+_EFFORT_LOW = re.compile(r"combien|quel(le)? |c.?est quoi|ouvre|lance|mets|joue|volume|statut|etat|liste|montre|lis |lit |redemarre|"
+                         r"relance|ou est|dis-moi|heure|meteo|merci|ok\b|d.?accord|oui|non\b|vas-y")
+
+
+def auto_effort(text: str, resume: bool = False) -> str:
+    """low / medium / high selon la demande. Un petit modèle n'est pas nécessaire : quelques mots-clés et la longueur suffisent."""
+    t = fold(text or "").strip()
+    if not t:
+        return ""
+    if _EFFORT_HIGH.search(t) or len(t) > 280 or re.search(r"deploie|mets en place|ajoute (un|une|des) ", t):
+        return "high"
+    if len(t) <= 90 or _EFFORT_LOW.search(t) and len(t) <= 220:
+        return "low"
+    return "medium"
+
 
 class ClaudeBridge:
     def __init__(self, cfg: Config):
@@ -202,6 +226,7 @@ class ClaudeBridge:
         # % de la limite de session (mis à jour par la fenêtre) pour le mode économie auto.
         self.usage_pct = 0.0
         self._no_effort = False
+        self._cur_text = ""
         self._need_mcp = False   # plugins nécessaires pour ce message (mode économie)
         self.context_tokens = 0  # taille du contexte de la conversation en cours (tokens)
         # Demandes d'autorisation affichées dans la fenêtre de Jimmy : ask(outil, entrée) -> (autorisé, retenir).
@@ -305,6 +330,7 @@ class ClaudeBridge:
                 "la commande « claude », puis relance Jimmy."
             )
         self._cancelled = False
+        self._cur_text = text
         try:
             return self._with_plugins(cli, text)
         except ClaudeError as e:
@@ -347,28 +373,32 @@ class ClaudeBridge:
             return self.cfg.get("eco_model")
         return self.cfg.get("model") or ""
 
-    def _local_hint(self) -> str:
-        """Une phrase : Claude peut demander la recherche et la lecture à l'IA locale (gratuit pour l'abonnement)."""
+    def _local_hint(self, vision: bool = True) -> str:
+        """Une phrase : Claude peut demander la recherche et la lecture à l'IA locale (gratuit pour l'abonnement).
+        Le bloc « voir un site / une image » n'est ajouté que si le message en parle (vision=True)."""
         if not (self.extra_env.get("JIMMY_LOCAL_PORT") and self.cfg.get("local_enabled", False)):
             return ""
         if getattr(sys, "frozen", False):
             run = f"{sys.executable} --local"
         else:
             run = f"{sys.executable} {app_dir() / 'jimmy_local.py'}"
-        return (f" Aide gratuite : pour chercher un fichier, lire un fichier, lister un dossier ou chercher sur Internet, demande d'abord "
-                f"à l'IA locale avec {run} ask \"ta question\" (elle ne consomme pas ton quota) ; garde pour toi le raisonnement et les modifications. "
-                f"POUR VOIR un site ou une image, passe aussi par elle : {run} capture ADRESSE [--full] [--width 390] [--element SELECTEUR] "
-                f"(elle ouvre la page dans son navigateur, la capture, l'affiche à l'utilisateur dans la discussion et dans le panneau de droite, "
-                f"et te rend un rapport texte : titres, images cassées, débordements, erreurs, MESURES EXACTES des couleurs, contrastes et polices, texte lu ; "
-                f"ajoute --look \"ta question\" pour qu'elle REGARDE aussi la capture avec son modèle de vision) ; {run} see CHEMIN_IMAGE \"question\" "
-                f"(elle analyse une image : texte lu, couleurs, et ce qu'elle voit). Ne regarde une image toi-même (lecture du fichier) qu'en dernier recours : "
-                f"cela coûte beaucoup de tokens. ")
+        out = (f" Aide gratuite : pour chercher/lire un fichier, lister un dossier ou chercher sur Internet, demande d'abord "
+               f"à l'IA locale : {run} ask \"ta question\" (hors quota) ; garde le raisonnement et les modifications pour toi. ")
+        if vision:
+            out += (f"POUR VOIR un site ou une image : {run} capture ADRESSE [--full] [--width 390] [--element SELECTEUR] [--look \"question\"] "
+                    f"(capture affichée à l'utilisateur + rapport texte : mesures exactes, erreurs, texte lu) ; {run} see CHEMIN_IMAGE \"question\". "
+                    f"Ne lis une image toi-même qu'en dernier recours (très coûteux). ")
+        return out
 
     def _build_cmd(self, cli: str, resume: bool) -> list:
         style = LONG_STYLE if self.cfg.get("long_mode") else SHORT_STYLE
         auto = self.cfg.get("permission_mode") == "bypassPermissions"
+        # Consignes allégées : les blocs musique / volume / Discord / vision ne sont ajoutés que si le message en parle.
+        t = fold(self._cur_text or "")
         system = (IDENTITY + style + SPEECH_RULES + SYSTEM_PROMPT + (AUTONOMY_PROMPT if auto else "")
-                  + (HAIKU_HINT if self.cfg.get("haiku_helper", True) else "") + self._local_hint() + _mem_hint() + _music_hint() + _volume_hint() + _discord_hint())
+                  + (HAIKU_HINT if self.cfg.get("haiku_helper", True) else "") + self._local_hint(bool(_VISION_WORDS.search(t))) + _mem_hint()
+                  + (_music_hint() if _MUSIC_WORDS.search(t) else "") + (_volume_hint() if _VOLUME_WORDS.search(t) else "")
+                  + (_discord_hint() if _DISCORD_WORDS.search(t) else ""))
         projects = [" ".join(l.split()) for l in str(self.cfg.get("projects_text", "")).splitlines() if l.strip()]
         if projects:
             system += (" Carte des dossiers de l'utilisateur (va directement au bon endroit, sans explorer "
@@ -377,11 +407,8 @@ class ClaudeBridge:
             system += (" Les plugins et connecteurs (Playwright, DevTools, Vercel, Supabase, Firecrawl, Figma, Netlify...) ne sont pas chargés pour économiser des "
                        f"tokens. Si une tâche en a vraiment besoin, réponds uniquement {PLUGINS_NEEDED} : "
                        "Jimmy te relancera aussitôt avec les plugins chargés.")
-        if self.cfg.get("show_steps", True):
-            system += (" Pendant que tu travailles, avant chaque action ou groupe d'actions, écris une courte phrase "
-                       "en français simple qui dit ce que tu fais et ce que tu en déduis (par exemple : « Je regarde "
-                       "comment la page boutique calcule les prix, pour trouver d'où vient l'écart. »). "
-                       "Pas de noms de variables ni de code dans ces phrases. Ta réponse finale reste courte.")
+        # Plus de phrases d'étape écrites par Claude : Aurélie les met en forme (sans token) dans l'activité en direct.
+        system += " Ne commente pas tes actions pendant que tu travailles : agis, puis donne seulement la réponse finale, courte."
         browser = str(self.cfg.get("browser", "")).strip()
         if browser:
             system += f" Tout ce qui passe par un navigateur s'ouvre dans {browser}."
@@ -404,7 +431,7 @@ class ClaudeBridge:
         model = self.effective_model()
         if model:
             cmd += ["--model", model]
-        effort = self.cfg.get("effort")
+        effort = self.cfg.get("effort") or auto_effort(self._cur_text or "", resume)
         if effort and not self._no_effort:
             cmd += ["--effort", effort]
         if resume and self.session_id:

@@ -75,7 +75,7 @@ DEFAULTS = {
     "eco_threshold": 85,
     "eco_model": "sonnet",
     # Étapes de travail (lecture, modification, commande...) affichées pendant que Claude bosse.
-    "show_steps": True,
+    "show_steps": False,           # étapes dans la discussion (désactivé : elles vont dans l'activité en direct, mises en forme par Aurélie)
     # "acceptEdits" : modifie les fichiers sans demander.
     # "bypassPermissions" : aucune demande de permission, quoi que Claude fasse.
     "permission_mode": "bypassPermissions",

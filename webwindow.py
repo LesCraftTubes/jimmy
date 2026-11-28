@@ -662,10 +662,100 @@ class WebJimmyWindow(W.JimmyWindow):
                     w.installEventFilter(self._dropfilter)
         view.loadFinished.connect(lambda ok: (hook_drops(), QTimer.singleShot(1500, hook_drops)))
         self.setCentralWidget(view)
+        # --- page blanche : si le moteur web plante (ou se fige), on recharge la page ; l'état est renvoyé par bridge.ready()
+        self._page_url = QUrl.fromLocalFile(os.path.join(web_dir(), "index.html"))
+        self._reloading = False
+
+        def reload_page(why: str) -> None:
+            if self._reloading:
+                return
+            self._reloading = True
+            print(f"[page] rechargement de l'interface : {why}", file=sys.stderr)
+            self.jsb._ready = False
+
+            def go() -> None:
+                self._reloading = False
+                view.setUrl(self._page_url)
+            QTimer.singleShot(700, go)
+
+        page.renderProcessTerminated.connect(lambda status, code: reload_page(f"moteur web arrêté ({status}, code {code})"))
+        self._pong = True
+        self._black_hits = 0          # contrôles « écran noir » consécutifs
+        self._black_fixes = []        # horodatages des réparations (pour ne pas boucler)
+
+        def looks_blank() -> bool:
+            """Vrai si l'image réellement affichée est (presque) d'une seule couleur : écran noir du moteur graphique (GPU),
+            que le test DOM ne voit pas puisque la page, elle, est bien remplie."""
+            try:
+                img = view.grab().toImage().scaled(48, 32)
+            except Exception:  # noqa: BLE001
+                return False
+            seen = set()
+            for y in range(img.height()):
+                for x in range(img.width()):
+                    seen.add(img.pixel(x, y))
+                    if len(seen) > 12:
+                        return False
+            return True
+
+        def repair_black() -> None:
+            import time as _t
+            now = _t.time()
+            self._black_fixes = [t for t in self._black_fixes if now - t < 600]
+            step = len(self._black_fixes)
+            self._black_fixes.append(now)
+            if step == 0:
+                print("[page] écran noir détecté : le moteur d'affichage est réinitialisé", file=sys.stderr)
+                view.hide()
+                QTimer.singleShot(250, view.show)
+            elif step == 1:
+                reload_page("écran noir persistant")
+            elif step == 2:
+                # dernier recours : au prochain démarrage Jimmy affichera sans carte graphique (un peu moins fluide, mais jamais noir)
+                try:
+                    self.cfg.set("web_gpu_off", True)
+                except Exception:  # noqa: BLE001
+                    pass
+                print("[page] écran noir répété : mode sans GPU activé pour le prochain démarrage", file=sys.stderr)
+                reload_page("écran noir répété")
+
+        def ping(force: bool = False) -> None:
+            if not self.isVisible() or self._reloading or self.isMinimized():
+                return
+            self._pong = False
+            page.runJavaScript("document.querySelectorAll('#app *').length", lambda n: setattr(self, "_pong", bool(n and n > 5)))
+
+            def check() -> None:
+                if not self.isVisible() or self.isMinimized():
+                    return
+                if not self._pong:
+                    reload_page("la page ne répond plus ou est vide")
+                    return
+                if looks_blank():
+                    self._black_hits += 1
+                    if self._black_hits >= 2 or force:
+                        self._black_hits = 0
+                        repair_black()
+                else:
+                    self._black_hits = 0
+            QTimer.singleShot(3000 if force else 8000, check)
+
+        self._ping_timer = QTimer(self)
+        self._ping_timer.timeout.connect(ping)
+        self._ping_timer.start(10000)
+        self._ping_now = lambda: ping(True)
         self.sweep = SweepOverlay(self)           # glitchs d'origine par-dessus toute la fenêtre (Cyberpsychose uniquement)
         QTimer.singleShot(2500, self._arm_glitch)
         view.setUrl(QUrl.fromLocalFile(os.path.join(web_dir(), "index.html")))
         self._place_window()
+
+    def changeEvent(self, ev) -> None:
+        super().changeEvent(ev)
+        try:
+            if ev.type() in (QEvent.Type.WindowStateChange, QEvent.Type.ActivationChange) and self.isActiveWindow() and not self.isMinimized():
+                QTimer.singleShot(1500, lambda: getattr(self, "_ping_now", lambda: None)())
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---- éléments d'interface qui n'ont plus de widget
     def _title_of(self, sid: str) -> str:
@@ -705,6 +795,13 @@ class WebJimmyWindow(W.JimmyWindow):
     _FOLLOW_EXT = (".html", ".htm", ".css", ".scss", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".vue", ".php", ".twig", ".svg")
 
     def _work_event(self, item: dict) -> None:
+        if item.get("phase") == "start" and item.get("label"):
+            # Aurélie met l'étape en phrase simple (sans modèle, sans token) pour l'activité en direct.
+            try:
+                from brain.dialogue import humanize_step
+                item = {**item, "label": humanize_step(item["label"])}
+            except Exception:  # noqa: BLE001
+                pass
         self.jsb.emit({"t": "work", **item})
         self._keep("work", **item)
         ph, tool = item.get("phase"), item.get("tool")

@@ -175,6 +175,14 @@ def main() -> None:
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Jimmy.Assistant")
+    # écran noir répété (moteur graphique) : le mode « sans GPU » a été activé par l'interface, on l'applique avant de créer l'appli
+    try:
+        import json as _json
+        from config import data_dir as _dd
+        if _json.loads((_dd() / "config.json").read_text(encoding="utf-8")).get("web_gpu_off"):
+            os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "") + " --disable-gpu --disable-gpu-compositing").strip()
+    except Exception:  # noqa: BLE001
+        pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setFont(QFont("Segoe UI", 10))

@@ -1,5 +1,10 @@
 ﻿# Historique des versions
 
+## 2.5.13
+- **Fini l'écran tout noir.** Quand le moteur graphique perdait l'affichage (réveil de l'écran, changement d'écran) la page restait remplie mais l'écran devenait noir, sans que Jimmy s'en aperçoive. Jimmy compare maintenant ce qui est réellement affiché : à la moindre image noire il réinitialise l'affichage, puis recharge la page, et si ça revient encore il passe tout seul en mode sans carte graphique au démarrage suivant. Une vérification a aussi lieu juste après le retour de la fenêtre.
+- **Économie de réglages :** les consignes de musique, volume, Discord et vision ne sont envoyées que quand ta demande en parle, et l'effort de réflexion s'adapte à la demande.
+- **Fini la fenêtre vide.** Quand le moteur web qui affiche l'interface plantait ou se figeait (il ne restait que la barre « Jimmy » et le bouton fermer, alors que Jimmy travaillait encore), la page est maintenant rechargée toute seule en moins d'une seconde, avec ta discussion et l'état en cours. Une vérification toutes les 20 secondes rattrape aussi le cas d'une page vide sans plantage.
+
 ## 2.5.12
 - **Les longues listes sont recopiées par le code, plus par le petit modèle.** Quand tu demandes « la liste de tous les sorts », « toutes les reliques », « l'ensemble de... », Aurélie lit la structure de la page (groupes et lignes) et recopie la liste exacte, groupe par groupe, sans rien inventer. Vérifié sur ton wiki : 14 écoles, 100 sorts, et 64 reliques en 4 catégories. Avant, au-delà de 40 éléments environ, son modèle complétait de mémoire et inventait (« Arcane : sort de base »...).
 - **Les nombres sont comptés par le code.** Pour « combien », « lesquels ont huit... », elle reçoit un comptage exact (« 12 groupes de 7 lignes ; 2 groupes de 8 lignes : Terre, Sang ») et s'appuie dessus. Si ces chiffres te donnent raison, elle te le confirme au lieu de te contredire.
