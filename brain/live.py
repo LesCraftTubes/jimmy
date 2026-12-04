@@ -94,14 +94,47 @@ def purge_captures(days: int = 14) -> int:
                 f.unlink()
         except OSError:
             pass
-    for f in captures_dir().glob("cap-*.png"):
-        try:
-            if f.stat().st_mtime < limit:
-                f.unlink()
-                n += 1
-        except OSError:
-            pass
+    for pat in ("cap-*.png", "cap-*.jpg", "cap-*.jpeg", "cap-*.gif", "cap-*.webp", "cap-*.bmp", "cap-*.svg", "th-*.jpg"):
+        for f in captures_dir().glob(pat):
+            try:
+                if f.stat().st_mtime < limit:
+                    f.unlink()
+                    n += 1
+            except OSError:
+                pass
     return n
+
+
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+
+
+def show_image(path: str, caption: str = "", who: str = "jimmy") -> dict:
+    """Envoie directement une image (créée ou trouvée par Jimmy : rendu, maquette, test...) DANS la discussion. Une copie est gardée avec les captures
+    (le fichier d'origine peut disparaître) et l'image revient à la réouverture de la discussion. -> {ok, file | error}"""
+    import shutil
+    inst = instance
+    if inst is None or not inst.on_image:
+        return {"ok": False, "error": "la fenêtre de Jimmy n'est pas disponible"}
+    try:
+        src = Path(str(path).strip().strip('"')).expanduser()
+        if _SECRET.search(src.name):
+            return {"ok": False, "error": "fichier refusé (il pourrait contenir un secret)"}
+        if not src.is_file():
+            return {"ok": False, "error": f"fichier introuvable : {src}"}
+        ext = src.suffix.lower()
+        if ext not in IMAGE_EXT:
+            return {"ok": False, "error": "ce n'est pas une image (png, jpg, gif, webp, bmp, svg)"}
+        if src.stat().st_size > 25 * 1024 * 1024:
+            return {"ok": False, "error": "image trop lourde (25 Mo au plus)"}
+        inst._seq += 1
+        dst = captures_dir() / f"cap-{datetime.now():%Y%m%d-%H%M%S}-i{inst._seq}{ext}"
+        shutil.copyfile(src, dst)
+    except OSError as e:
+        return {"ok": False, "error": str(e)}
+    cap = " ".join(str(caption or "").split())[:160] or src.stem
+    _remember({"file": str(dst), "caption": cap, "ts": time.strftime("%Y-%m-%d %H:%M:%S"), "url": "", "who": who})
+    inst.on_image(str(dst), cap, who)
+    return {"ok": True, "file": str(dst), "caption": cap}
 
 
 def check_url(url: str) -> str:
@@ -135,6 +168,7 @@ class LiveBrowser(QObject):
         self.on_frame = None      # (dict) image réduite pour le panneau : {"jpg": base64, "url", "title", "w", "h"}
         self.on_action = None     # (texte) ce que fait Aurélie, en une phrase (fil d'activité du panneau)
         self.on_image = None      # (chemin, légende) une capture à montrer dans la discussion
+        self.on_thumb = None      # (chemin, adresse, titre) vignette d'une page qui vient de s'ouvrir : pour l'activité en direct seulement
         self.on_click = None      # (dict) {"x","y","w","h"} : où elle a cliqué (anneau animé sur l'image)
         self.on_state = None      # (dict) {"url","title","loading"}
         self._view = None
@@ -247,8 +281,23 @@ class LiveBrowser(QObject):
                        "title": self._page.title(), "w": pix.width(), "h": pix.height()})
 
     # ------------------------------------------------------------------ actions (appelables depuis un fil de travail)
-    def open(self, url: str, timeout: float = 30.0, say=None) -> dict:
-        """Ouvre une page. -> {ok, url, title, ms, errors}. `say` = phrase du fil d'activité ("" = aucune)."""
+    def _thumb(self) -> None:
+        """Vignette de la page qui vient de s'ouvrir, pour le fil d'activité (jamais envoyée à Claude, jamais dans la discussion)."""
+        if self._view is None or not self.on_thumb:
+            return
+        pix = self._view.grab()
+        if pix.isNull():
+            return
+        self._seq += 1
+        f = captures_dir() / f"th-{datetime.now():%Y%m%d-%H%M%S}-{self._seq}.jpg"
+        pix.scaledToWidth(560, Qt.SmoothTransformation).save(str(f), "JPG", 72)
+        try:
+            self.on_thumb(str(f), self._page.url().toString(), self._page.title())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def open(self, url: str, timeout: float = 30.0, say=None, thumb: bool = True) -> dict:
+        """Ouvre une page. -> {ok, url, title, ms, errors}. `say` = phrase du fil d'activité ("" = aucune). `thumb` = vignette dans l'activité en direct."""
         try:
             url = check_url(url)
         except ValueError as e:
@@ -274,6 +323,11 @@ class LiveBrowser(QObject):
 
                     def end() -> None:
                         self._push_frame()
+                        if thumb:
+                            try:
+                                self._thumb()
+                            except Exception:  # noqa: BLE001
+                                pass
                         done({"ok": bool(ok) or bool(self._page.title()), "url": self._page.url().toString(), "title": self._page.title(),
                               "ms": int((time.time() - t0) * 1000), "errors": len(self._errors)})
                     QTimer.singleShot(900, end)          # laisse le JavaScript de la page finir de dessiner
@@ -334,8 +388,9 @@ class LiveBrowser(QObject):
                 self._js(self._REPORT_JS, got)
             return self._run(start, 15)
 
-    def capture(self, full: bool = False, selector: str = "", width: int = 0, caption: str = "", who: str = "local", announce: bool = True) -> dict:
-        """Capture PNG de la page ouverte (écran visible, page entière, ou un élément). -> {ok, file, w, h, url, title}"""
+    def capture(self, full: bool = False, selector: str = "", width: int = 0, caption: str = "", who: str = "local", announce: bool = True, focus=None) -> dict:
+        """Capture PNG de la page ouverte (écran visible, page entière, ou un élément). -> {ok, file, w, h, url, title}
+        focus = liste de sélecteurs CSS (ids, classes) de ce qui vient d'être modifié : la page DESCEND jusqu'au premier trouvé (entouré d'un cadre pointillé le temps de la capture) puis l'écran est capturé."""
         with self._lock:
             self._say("Je prends une capture" + (" de la page entière" if full else (f" de {selector}" if selector else "")))
 
@@ -352,6 +407,8 @@ class LiveBrowser(QObject):
 
                     def snap() -> None:
                         pix = self._view.grab()
+                        if focus:
+                            self._js("document.querySelectorAll('[data-aur-hl]').forEach(e => { e.style.outline = ''; e.style.outlineOffset = ''; e.removeAttribute('data-aur-hl'); })", lambda r: None)
                         if rect:
                             dpr = pix.devicePixelRatio() or 1.0
                             x, y, rw, rh = [int(v * dpr) for v in rect]
@@ -391,6 +448,16 @@ class LiveBrowser(QObject):
                         shoot(max(VIEW_H, min(int(r["h"]) + 40, MAX_FULL_H)), (r["x"], r["y"], r["w"], r["h"]))
                     self._js("""(() => { const e = document.querySelector(%s); if (!e) return 'null'; e.scrollIntoView({block: 'start'});
                       const r = e.getBoundingClientRect(); return JSON.stringify({x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.min(r.width, innerWidth), h: Math.min(r.height, %d)}); })()""" % (sel, MAX_FULL_H), got)
+                  elif focus:
+                    self._view.resize(w, VIEW_H)
+                    def foc(r) -> None:
+                        QTimer.singleShot(900 if r == "ok" else 0, lambda: shoot(VIEW_H))     # laisse finir les animations d'apparition
+                    self._js("""(() => { const c = %s; let el = null;
+                      for (const s of c) { try { const e = document.querySelector(s); if (e && e.getBoundingClientRect().width > 0 && !e.closest('header,footer,.ld-site-header,.ld-site-footer')) { el = e; break; } } catch (x) {} }
+                      if (!el) return 'none';
+                      el.scrollIntoView({block: 'start'}); window.scrollBy(0, -100);
+                      el.style.outline = '2px dashed rgba(255,200,60,.9)'; el.style.outlineOffset = '4px'; el.setAttribute('data-aur-hl', '1');
+                      return 'ok'; })()""" % json.dumps(list(focus)[:12]), foc)
                   elif full:
                     self._view.resize(w, VIEW_H)
                     self._js("Math.min(document.documentElement.scrollHeight, %d)" % MAX_FULL_H, lambda h: shoot(max(VIEW_H, int(h or VIEW_H))), 250)

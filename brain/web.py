@@ -128,9 +128,14 @@ def configure(cfg) -> None:
     """Lit le site de l'utilisateur dans la configuration (appelé par les outils avant de lire ou d'explorer)."""
     global SITE, SITE_DOC, _SITE_RE
     try:
-        SITE = str(cfg.get("site_url") or "").rstrip("/")
-        SITE_DOC = str(cfg.get("site_doc") or "")
-        alias = str(cfg.get("site_alias") or "")
+        try:                                     # site.json (dossier de données) complète les réglages : jamais publié, jamais écrasé par la configuration
+            from config import data_dir
+            prof = json.loads((data_dir() / "site.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, ImportError):
+            prof = {}
+        SITE = str(cfg.get("site_url") or prof.get("site_url") or "").rstrip("/")
+        SITE_DOC = str(cfg.get("site_doc") or prof.get("site_doc") or "")
+        alias = str(cfg.get("site_alias") or prof.get("site_alias") or "")
         _SITE_RE = re.compile(r"^(?:https?://)?(?:www\.)?(?:" + alias + r")(?=[/?#]|$)", re.I) if alias and SITE else None
     except Exception:  # noqa: BLE001
         SITE, SITE_DOC, _SITE_RE = "", "", None

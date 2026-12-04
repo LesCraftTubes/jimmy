@@ -97,8 +97,9 @@ def drop_pending() -> None:
         _pending_frame.clear()
 
 
-def load(sid: str | None, kinds=None) -> list:
-    """Les éléments gardés, du plus ancien au plus récent (ceux de la discussion + ceux qui attendent encore, si c'est la discussion courante)."""
+def load(sid: str | None, kinds=None, limit="auto") -> list:
+    """Les éléments gardés, du plus ancien au plus récent (ceux de la discussion + ceux qui attendent encore, si c'est la discussion courante).
+    `limit` : nombre maximum d'éléments rendus (les plus récents) ; None = tous ; « auto » = 5000 pour ce qui s'affiche dans la conversation, 700 sinon."""
     out = []
     if sid and _ID.match(sid):
         try:
@@ -113,7 +114,9 @@ def load(sid: str | None, kinds=None) -> list:
     out.sort(key=lambda i: i.get("ts", 0))
     if kinds:
         out = [i for i in out if i.get("kind") in kinds]
-    return out[-MAX_ITEMS:]
+    if limit == "auto":
+        limit = MAX_SHOWN if kinds and all(k in SHOWN_KINDS for k in kinds) else MAX_ITEMS
+    return out if limit is None else out[-limit:]
 
 
 def bind(sid: str, old: str | None = None) -> None:
@@ -123,7 +126,8 @@ def bind(sid: str, old: str | None = None) -> None:
     with _lock:
         moved = []
         if old and old != sid and _ID.match(old):
-            moved = load(old)
+            moved = load(old, limit=None)
+            carry_archive(sid, old)
             try:
                 of = _file(old)
                 if of.exists():
@@ -152,23 +156,98 @@ def bind(sid: str, old: str | None = None) -> None:
         trim(sid)
 
 
+SHOWN_KINDS = ("image", "local", "user", "dialog", "xfer")     # ce qui s'affiche DANS la conversation : jamais perdu au nettoyage
+MAX_SHOWN = 5000
+
+
 def trim(sid: str) -> None:
-    items = load(sid)
-    if len(items) < MAX_ITEMS:
+    """Le fil d'activité (feed/work) est limité aux plus récents ; ce qui est affiché dans la conversation est gardé (bien plus longtemps)."""
+    items = load(sid, limit=None)
+    shown = [i for i in items if i.get("kind") in SHOWN_KINDS]
+    other = [i for i in items if i.get("kind") not in SHOWN_KINDS]
+    if len(other) <= MAX_ITEMS and len(shown) <= MAX_SHOWN:
         return
+    keep = sorted(shown[-MAX_SHOWN:] + other[-MAX_ITEMS:], key=lambda i: i.get("ts", 0))
     try:
         with open(_file(sid), "w", encoding="utf-8") as f:
-            for it in items[-MAX_ITEMS:]:
+            for it in keep:
                 f.write(json.dumps(it, ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+# ------------------------------------------------------------------ archive des messages d'une discussion remplacée (reprise de contexte)
+# Quand une discussion presque pleine est remplacée par une nouvelle, l'ancienne est supprimée : ses messages sont d'abord copiés ici
+# (<id>.hist.jsonl), pour que la suite de la discussion garde TOUT l'historique, qu'on peut remonter à volonté.
+def _hist_file(sid: str) -> Path:
+    if not _ID.match(sid or ""):
+        raise ValueError("identifiant de discussion invalide")
+    return _dir() / f"{sid}.hist.jsonl"
+
+
+def load_archive(sid: str | None) -> list:
+    """Messages archivés : [{ts, role, text}], du plus ancien au plus récent."""
+    out = []
+    if not sid or not _ID.match(sid):
+        return out
+    try:
+        with open(_hist_file(sid), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                    if d.get("role") in ("user", "assistant") and isinstance(d.get("text"), str):
+                        out.append(d)
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    out.sort(key=lambda i: i.get("ts", 0))
+    return out
+
+
+def carry_archive(sid: str, old: str) -> int:
+    """Les messages archivés de `old` suivent `sid` (sans doublon). Renvoie le nombre copié."""
+    if not sid or not old or sid == old or not _ID.match(sid) or not _ID.match(old):
+        return 0
+    with _lock:
+        old_hist = load_archive(old)
+        if not old_hist:
+            return 0
+        have = {(round(float(d.get("ts", 0)), 2), d.get("role")) for d in load_archive(sid)}
+        new = [d for d in old_hist if (round(float(d.get("ts", 0)), 2), d.get("role")) not in have]
+        try:
+            with open(_hist_file(sid), "a", encoding="utf-8") as hf:
+                for d in new:
+                    hf.write(json.dumps(d, ensure_ascii=False) + "\n")
+        except OSError:
+            return 0
+        return len(new)
+
+
+def archive(sid: str, timeline: list) -> int:
+    """Ajoute à l'archive de `sid` les messages [(secondes, role, texte)] pas encore archivés (sans doublon). Renvoie le nombre ajouté."""
+    if not sid or not _ID.match(sid) or not timeline:
+        return 0
+    with _lock:
+        have = {(round(float(d.get("ts", 0)), 2), d.get("role"), d.get("text", "")[:80]) for d in load_archive(sid)}
+        new = [(t, r, x) for t, r, x in timeline
+               if x and (round(float(t), 2), r, str(x)[:80]) not in have]
+        if not new:
+            return 0
+        try:
+            with open(_hist_file(sid), "a", encoding="utf-8") as f:
+                for t, r, x in new:
+                    f.write(json.dumps({"ts": float(t), "role": r, "text": str(x)}, ensure_ascii=False) + "\n")
+        except OSError:
+            return 0
+        return len(new)
 
 
 def forget(sid: str) -> None:
     """La discussion est supprimée : ses éléments aussi (la corbeille de Jimmy garde la discussion elle-même)."""
     if not sid or not _ID.match(sid):
         return
-    for suffix in (".jsonl", ".jpg", ".frame.json"):
+    for suffix in (".jsonl", ".hist.jsonl", ".recovered", ".jpg", ".frame.json"):
         try:
             (_dir() / f"{sid}{suffix}").unlink(missing_ok=True)
         except OSError:

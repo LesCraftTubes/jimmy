@@ -57,11 +57,17 @@ function codeHtml(b) {
 
 /* ------------------------------------------------------------------ discussion */
 const chat = $("#chat"), empty = $("#empty");
-function refreshEmpty() { empty.classList.toggle("hidden", chat.children.length > 0); }
-function scrollDown(force) { if (force || S.stick) chat.scrollTop = chat.scrollHeight; }
+function refreshEmpty() { empty.classList.toggle("hidden", chat.querySelector(":scope > :not(#older)") !== null); }
+function scrollDown(force) { if (S.into) return; if (force || S.stick) chat.scrollTop = chat.scrollHeight; }
+/* lot d'anciens messages en cours de chargement : tout est rangé dans un conteneur, puis posé AU-DESSUS de ce qui est affiché */
+function put(d) { (S.into || chat).appendChild(d); }
+let lastTop = 0;
+chat.addEventListener("wheel", e => { if (e.deltaY < 0 && chat.scrollTop <= 0 && H.n > 0 && !H.loading) loadOlder(); }, { passive: true });
 chat.addEventListener("scroll", () => {
   S.stick = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
   $("#toBottom").hidden = S.stick;
+  const up = chat.scrollTop < lastTop; lastTop = chat.scrollTop;        /* seulement quand TU remontes (pas pendant le défilement vers le bas à l'ouverture) */
+  if (up && chat.scrollTop < 220 && H.n > 0 && !H.loading) loadOlder();
 });
 $("#toBottom").onclick = () => { S.stick = true; chat.scrollTop = chat.scrollHeight; };
 chat.addEventListener("click", e => {
@@ -75,7 +81,7 @@ chat.addEventListener("click", e => {
   const a = e.target.closest("a[href]");
   if (a) { e.preventDefault(); call("openUrl", a.getAttribute("href")); }
 });
-function closeSteps() { if (S.stepsBox) { S.stepsBox.classList.add("done"); const s = $("summary span.lbl", S.stepsBox); s.textContent = `Étapes (${S.stepsCount})`; S.stepsBox = null; S.stepsCount = 0; } }
+function closeSteps() { if (S.stepsBox && !S.into) { S.stepsBox.classList.add("done"); const s = $("summary span.lbl", S.stepsBox); s.textContent = `Étapes (${S.stepsCount})`; S.stepsBox = null; S.stepsCount = 0; } }
 const LIMIT_RE = /(hit your|reached your|usage limit|limit reached|limit will reset|limite.*atteinte|atteint.*limite)/i;
 function isLimit(t) { return t.length < 400 && LIMIT_RE.test(t); }
 function addMsg(role, text, label, color) {
@@ -84,7 +90,7 @@ function addMsg(role, text, label, color) {
   if (role !== "user" && isLimit(text)) {            /* « limite atteinte » : une vraie carte, qui reste à sa place dans la discussion */
     d.className = "limitcard";
     d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg><div><b>Limite atteinte</b><span></span><small>Jimmy reprendra là où il s\u2019est arrêté quand la limite sera levée.</small></div>';
-    $("span", d).textContent = text; chat.appendChild(d); refreshEmpty(); scrollDown(true); return;
+    $("span", d).textContent = text; put(d); refreshEmpty(); scrollDown(true); return;
   }
   if (role === "user") {
     d.className = "msg user"; d.innerHTML = `<div class="body"></div>`; $(".body", d).textContent = text;
@@ -92,7 +98,7 @@ function addMsg(role, text, label, color) {
     d.className = "msg assistant"; d.style.setProperty("--c", color || "");
     d.innerHTML = `<div class="who"><i></i><b>${esc(label || "JIMMY")}</b></div><div class="body">${markdown(text)}</div>`;
   }
-  chat.appendChild(d); refreshEmpty(); scrollDown(role === "user");
+  put(d); refreshEmpty(); scrollDown(role === "user");
 }
 function addDialog(e) {
   closeSteps();
@@ -101,15 +107,15 @@ function addDialog(e) {
   d.innerHTML = '<div class="who"><i></i><b></b><em></em></div><div class="body"></div>';
   $("b", d).textContent = e.who.toUpperCase(); $("em", d).textContent = "\u2192 " + e.whom;
   $(".body", d).innerHTML = markdown(e.text);
-  chat.appendChild(d); refreshEmpty(); scrollDown(true);
+  put(d); refreshEmpty(); scrollDown(true);
 }
-function addSystem(text) { closeSteps(); const d = document.createElement("div"); d.className = "sys" + (text.startsWith("\u21aa") ? " handoff" : ""); d.innerHTML = "<span></span>"; $("span", d).textContent = text; chat.appendChild(d); refreshEmpty(); scrollDown(); }
+function addSystem(text) { closeSteps(); const d = document.createElement("div"); d.className = "sys" + (text.startsWith("\u21aa") ? " handoff" : ""); d.innerHTML = "<span></span>"; $("span", d).textContent = text; put(d); refreshEmpty(); scrollDown(); }
 function addStep(text, first) {
   if (!S.stepsBox || first) {
     closeSteps();
     const d = document.createElement("details"); d.className = "steps"; d.open = true;
     d.innerHTML = `<summary><i class="spin"></i><span class="lbl">Étapes</span></summary><div class="lines"></div>`;
-    chat.appendChild(d); S.stepsBox = d; S.stepsCount = 0;
+    put(d); S.stepsBox = d; S.stepsCount = 0;
   }
   const [kind, ...rest] = text.split(" · "); const line = document.createElement("div");
   line.innerHTML = `<b></b><span></span>`; if (rest.length) { $("b", line).textContent = kind; $("span", line).textContent = rest.join(" · "); } else { $("b", line).remove(); $("span", line).textContent = kind; line.className = "say"; }
@@ -122,7 +128,7 @@ function liveBegin() {
   closeSteps();
   const d = document.createElement("div"); d.className = "msg assistant live"; d.style.setProperty("--c", "");
   d.innerHTML = `<div class="who"><i></i><b>JIMMY</b></div><div class="body"></div>`;
-  chat.appendChild(d); S.live = { el: $(".body", d), root: d, shown: "" }; S.liveQueue = []; refreshEmpty(); scrollDown(true);
+  put(d); S.live = { el: $(".body", d), root: d, shown: "" }; S.liveQueue = []; refreshEmpty(); scrollDown(true);
 }
 function liveChunk(text, duration) { if (!S.live) return; S.liveQueue.push({ text: text + " ", t0: performance.now(), dur: Math.max(300, duration * 1000), done: 0 }); requestAnimationFrame(livePump); }
 function livePump() {
@@ -138,7 +144,49 @@ function liveEnd(text, label, color) {
   if (S.live) { S.live.root.remove(); S.live = null; S.liveQueue = []; }
   addMsg("assistant", text, label, color);
 }
-function clearChat() { S.live = null; S.stepsBox = null; chat.innerHTML = ""; refreshEmpty(); S.stick = true; }
+function clearChat() { S.live = null; S.stepsBox = null; S.into = null; H.n = 0; H.loading = false; H.seen = false; chat.innerHTML = ""; refreshEmpty(); S.stick = true; }
+
+/* ------------------------------------------------------------------ historique à la demande (comme sur Discord) */
+const H = { n: 0, loading: false, seen: false, mark: null, timer: 0 };
+function olderBar() {
+  let b = $("#older");
+  if (!b) {
+    b = document.createElement("div"); b.id = "older"; b.className = "older";
+    b.innerHTML = '<button type="button"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span></span></button>';
+    $("button", b).onclick = () => loadOlder();
+    chat.insertBefore(b, chat.firstChild);
+  }
+  return b;
+}
+function loadOlder() {
+  if (H.loading || H.n <= 0) return;
+  H.loading = true; const b = olderBar(); b.classList.add("busy"); $("span", b).textContent = "Chargement…";
+  clearTimeout(H.timer); H.timer = setTimeout(() => { H.loading = false; histMore(H.n); }, 8000);
+  call("loadOlder");
+}
+function histMore(n) {
+  H.n = n; H.loading = false; clearTimeout(H.timer);
+  const b = $("#older");
+  if (n > 0) {
+    H.seen = true; const bar = olderBar(); bar.classList.remove("busy"); $("span", bar).textContent = "Charger les messages plus anciens";
+    if (chat.scrollHeight <= chat.clientHeight + 60) setTimeout(loadOlder, 30);       /* la discussion ne remplit pas l'écran : on remonte tout seul */
+  } else if (b) {
+    b.className = "older end"; b.innerHTML = "<span>Début de la discussion</span>";
+    if (!H.seen) b.remove();
+  }
+}
+function histBegin() { H.mark = { h: chat.scrollHeight, top: chat.scrollTop }; S.into = document.createDocumentFragment(); }
+function histEnd() {
+  const frag = S.into; S.into = null;
+  if (!frag) return;
+  const bar = $("#older"), m = H.mark || { h: chat.scrollHeight, top: chat.scrollTop };
+  chat.insertBefore(frag, bar ? bar.nextSibling : chat.firstChild);
+  chat.style.scrollBehavior = "auto";
+  chat.scrollTop = m.top + (chat.scrollHeight - m.h);                                 /* tu restes exactement où tu lisais */
+  requestAnimationFrame(() => { chat.style.scrollBehavior = ""; });
+  refreshEmpty();
+}
+
 
 /* ------------------------------------------------------------------ orbe d'état (canvas) */
 const orb = $("#orb"), octxReal = orb.getContext("2d"), orbBuf = document.createElement("canvas");
@@ -485,7 +533,7 @@ function addXfer(from, to, why) {
   const d = document.createElement("div"); d.className = "xfer"; d.style.setProperty("--from", col(from)); d.style.setProperty("--to", col(to));
   d.innerHTML = '<span class="mid"><b class="f"></b><span>→</span><b class="t"></b><em></em></span>';
   $("b.f", d).textContent = nm(from); $("b.t", d).textContent = nm(to); $("em", d).textContent = why ? "· " + why : "";
-  chat.appendChild(d); refreshEmpty(); scrollDown(true);
+  put(d); refreshEmpty(); scrollDown(true);
 }
 /* ---- les rendus (captures) : de simples images dans la conversation, pendant ou à la fin du travail */
 function openLightbox(it) { L.cur = it; $("#lbImg").src = it.src; $("#lbCap").textContent = it.caption || "Capture"; $("#lightbox").hidden = false; }
@@ -497,12 +545,24 @@ function addImage(e) {
   const who = e.who || "local", d = document.createElement("div"); d.className = "msg image";
   d.style.setProperty("--c", who === "jimmy" ? "var(--accent)" : who === "user" ? "var(--muted)" : "var(--local)");
   d.innerHTML = '<div class="who"><i></i><b></b></div><figure><img alt=""><figcaption><span></span><button type="button">Agrandir</button></figcaption></figure>';
-  $("b", d).textContent = who === "user" ? "CAPTURE · TOI" : (e.name || S.localName).toUpperCase() + " · RENDU";
+  $("b", d).textContent = who === "user" ? "CAPTURE · TOI" : who === "jimmy" ? "JIMMY · IMAGE" : (e.name || S.localName).toUpperCase() + " · RENDU";
   const img = $("img", d); $("figcaption span", d).textContent = e.caption || "Rendu";
   if (e.missing) { img.remove(); $("button", d).remove(); $("figcaption span", d).textContent = (e.caption || "Rendu") + " (image supprimée : les rendus sont gardés un nombre de jours limité)"; }
-  else { img.onload = () => scrollDown(true); img.src = e.src; img.onclick = () => openLightbox(e); $("button", d).onclick = () => openLightbox(e); }
-  chat.appendChild(d); refreshEmpty(); scrollDown(true);
-  if (!e.replay) feedAdd("Rendu envoyé dans la conversation : " + (e.caption || "image"), who);
+  else { img.onload = () => scrollDown(!e.replay); img.src = e.src; img.onclick = () => openLightbox(e); $("button", d).onclick = () => openLightbox(e); }
+  put(d); refreshEmpty(); scrollDown(true);
+  if (!e.replay && !e.missing) feedImage({ src: e.src, file: e.file, caption: "Envoyé dans la conversation : " + (e.caption || "image"), who });
+}
+/* vignette dans le fil d'activité (rendus, images envoyées, pages ouvertes) : un clic l'agrandit */
+function feedImage(e) {
+  if (!e.src) return;
+  const box = feedBox(), w = e.who === "local" || e.who === "user" ? e.who : "jimmy", d = document.createElement("div");
+  d.className = "feed-row img"; d.dataset.who = w;
+  d.innerHTML = "<time></time><div><b></b><span></span><img alt=\"\" loading=\"lazy\"></div>";
+  $("time", d).textContent = feedTime(e.ts); $("b", d).textContent = w === "local" ? S.localName : w === "user" ? "Toi" : "Jimmy";
+  $("span", d).textContent = e.caption || "Image";
+  const img = $("img", d); img.src = e.src; img.onclick = () => openLightbox({ src: e.src, file: e.file, caption: e.caption });
+  img.onload = () => feedStick();
+  box.appendChild(d); feedTrim(box); touchActivity(e.replay);
 }
 
 /* ------------------------------------------------------------------ préférences venues de Python */
@@ -536,6 +596,7 @@ function onEvent(e) {
     case "work": workEvent(e); break;
     case "feed_clear": $("#feed").innerHTML = FEED_EMPTY; L.workRows = {}; L.feedN = 0; $("#feedCount").textContent = ""; break;
     case "feed_item": feedAdd(e.text, e.who, e.ts, true); break;
+    case "feed_image": feedImage(e); break;
     case "xfer": addXfer(e.from, e.to, e.why); break;
     case "image": addImage(e); break;
     case "status": $("#statusLbl").textContent = e.text; break;
@@ -546,6 +607,9 @@ function onEvent(e) {
     case "live_chunk": liveChunk(e.text, e.duration); break;
     case "live_end": liveEnd(e.text, e.label, e.color); break;
     case "clear": clearChat(); break;
+    case "hist_more": histMore(e.n); break;
+    case "hist_begin": histBegin(); break;
+    case "hist_end": histEnd(); break;
     case "sessions": S.sessions = e.items; S.current = e.current; renderSessions(); break;
     case "usage": { const i = e.i, bar = $("#usageBar" + i); bar.style.width = e.pct + "%"; bar.style.background = e.color || ""; $("#usageText" + i).textContent = (e.text || "").replace(/^(Session|Semaine)\s*:\s*/, ""); break; }
     case "usage_title": $("#usageTitle").textContent = e.text; break;
@@ -558,7 +622,9 @@ function onEvent(e) {
     case "talk": S.listening = !!e.active; updateTalk(); break;
     case "mute": S.muted = !!e.on; updateTalk(); break;
     case "restart_needed": $("#restartBanner").hidden = false; break;
-    case "swap": chat.style.opacity = 0; requestAnimationFrame(() => { chat.style.transition = "opacity .45s"; chat.style.opacity = 1; setTimeout(() => chat.style.transition = "", 500); }); break;
+    case "swap": chat.style.opacity = 0; requestAnimationFrame(() => { chat.style.transition = "opacity .45s"; chat.style.opacity = 1; setTimeout(() => chat.style.transition = "", 500); });
+      setTimeout(() => { chat.style.opacity = ""; chat.style.transition = ""; }, 1200);     /* filet : la discussion ne reste JAMAIS invisible si l'animation est interrompue (fenêtre cachée, page rechargée) */
+      break;
     case "focus": input.focus(); break;
     case "update": {
       const b = $("#btnUpdate"), busy = ["checking", "downloading", "installing"].includes(e.state);

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 PRIVATE_WORDS = ["negan", "blackroast", "legendead", "beginith", "gunscarz", "evan", "ssh negan", "wiki_user"]
 # Fichiers de données privés (jamais publiés, quel que soit leur contenu).
 PRIVATE_FILES = re.compile(r"(\.db(-wal|-shm)?$|\.npy$|(^|/)chunks\.json$|(^|/)packs/|(^|/)private/|(^|/)brouillons/|"
-                           r"(^|/)memoire|config\.json$|state\.json$|\.sqlite3?$|\.pem$|\.key$|id_(rsa|ed25519))", re.I)
+                           r"(^|/)memoire|config\.json$|state\.json$|site\.json$|\.sqlite3?$|\.pem$|\.key$|id_(rsa|ed25519))", re.I)
 PATTERNS = [
     (re.compile(r"\b(192\.168|10\.\d{1,3}|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"), "adresse de réseau privé"),
     (re.compile(r"(?<![A-Za-z])[S-Z]:\\(home|srv|Users)\\", re.I), "chemin de lecteur réseau ou de dossier personnel"),

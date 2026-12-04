@@ -69,12 +69,12 @@ class LocalTab(QWidget):
         form.addRow("Adresse (avancé)", self.url)
 
         self.vision = QLineEdit(str(cfg.get("vision_model") or ""))
-        self.vision.setPlaceholderText("vide = automatique (un modèle de vision installé dans LM Studio) ; « off » = jamais")
+        self.vision.setPlaceholderText("vide = aucun (Jimmy regarde lui-même les images) ; « auto » = un modèle de vision installé dans LM Studio")
         form.addRow("Modèle de vision", self.vision)
-        form.addRow("", _hint("Pour qu'Aurélie REGARDE un rendu (couleurs, mise en page), elle utilise un modèle de vision installé dans LM Studio : "
-                              "Qwen3-VL 4B (3,3 Go) est choisi automatiquement s'il est installé. Comme la carte graphique est souvent presque pleine, elle décharge "
-                              "un moment le modèle de discussion (environ 20 s), regarde, puis le remet. Écris ici un autre nom pour en choisir un, ou « off » pour ne "
-                              "jamais s'en servir. Sans modèle de vision, elle s'appuie sur les mesures exactes de la page et le dit."))
+        form.addRow("", _hint("Depuis la 2.6, Aurélie n'analyse plus les images : elle s'appuie sur les mesures exactes de la page (couleurs, contrastes, polices) "
+                              "et le texte lu, et c'est Jimmy qui regarde lui-même les captures et les images. Ce réglage reste pour qui veut malgré tout un modèle "
+                              "de vision local : écris son nom, ou « auto » pour qu'Aurélie en choisisse un d'installé dans LM Studio (elle décharge alors un moment le "
+                              "modèle de discussion, environ 20 s)."))
         vrow = QHBoxLayout()
         self.vision_btn = QPushButton("Installer le modèle de vision (3,3 Go)")
         self.vision_btn.clicked.connect(self._install_vision)

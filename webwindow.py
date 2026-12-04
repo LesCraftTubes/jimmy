@@ -141,6 +141,11 @@ class Bridge(QObject):
         self.win.check_update_now()
 
     @Slot()
+    def loadOlder(self) -> None:
+        """On a remonté jusqu'en haut de la discussion (ou cliqué sur « Charger les messages plus anciens »)."""
+        self._later(self.win.load_older)
+
+    @Slot()
     def pasteFiles(self) -> None:
         self.win.paste_clipboard()
 
@@ -634,6 +639,7 @@ class WebJimmyWindow(W.JimmyWindow):
         self._follow_target = ""
         self._last_snap = 0.0
         self._live.on_image = self._on_live_image
+        self._live.on_thumb = self._on_live_thumb
         try:
             _live.purge_captures(int(self.cfg.get("captures_days", 14)))
         except Exception:  # noqa: BLE001
@@ -805,6 +811,23 @@ class WebJimmyWindow(W.JimmyWindow):
         self.jsb.emit({"t": "work", **item})
         self._keep("work", **item)
         ph, tool = item.get("phase"), item.get("tool")
+        if ph == "start" and tool in ("Edit", "MultiEdit", "Write", "Bash", "PowerShell") and item.get("detail"):
+            try:
+                from brain import siteurls
+                fresh = siteurls.focus_from_text(str(item.get("detail")))
+                self._hint_focus[:] = (fresh + [x for x in self._hint_focus if x not in fresh])[:16]   # le plus récent d'abord
+            except Exception:  # noqa: BLE001
+                pass
+        if ph == "start" and tool in ("Bash", "PowerShell"):
+            # pages du site testées (curl…) ou fichiers du site écrits en ssh : Aurélie affichera CES pages après la tâche
+            try:
+                from brain import siteurls
+                for u in siteurls.urls_from_command(str(item.get("detail") or "")):
+                    if u not in self._hint_urls:
+                        self._hint_urls.append(u)
+                del self._hint_urls[:-12]
+            except Exception:  # noqa: BLE001
+                pass
         if ph == "start" and tool in ("Edit", "MultiEdit", "Write") and item.get("target"):
             self._work_open[item.get("id", "")] = item["target"]
         elif ph == "end" and item.get("ok") and item.get("id") in self._work_open:
@@ -829,27 +852,32 @@ class WebJimmyWindow(W.JimmyWindow):
             name = Path(target).name
             res = None
             if target.lower().endswith((".html", ".htm")) and Path(target).is_file():
-                res = lb.open(_QUrl.fromLocalFile(target).toString(), say=f"{name} modifié : je recharge le rendu")
+                res = lb.open(_QUrl.fromLocalFile(target).toString(), say=f"{name} modifié : je recharge le rendu", thumb=False)
             elif cur and cur != "about:blank":
-                res = lb.open(cur, say=f"{name} modifié : je recharge la page")
+                res = lb.open(cur, say=f"{name} modifié : je recharge la page", thumb=False)
             else:
                 self._on_live_action(f"{name} modifié (aucune page ouverte à rafraîchir)")
             # un rendu envoyé dans la conversation PENDANT le travail (au plus un toutes les 75 s, pour ne pas la noyer)
-            if res and res.get("ok") and self.cfg.get("local_enabled", False) and self.cfg.get("follow_snap", True) and time.time() - self._last_snap > 75:
+            if res and res.get("ok") and self.cfg.get("local_enabled", False) and self.cfg.get("follow_snap", True) and time.time() - self._last_snap > 35:
                 self._last_snap = time.time()
-                lb.capture(caption=f"Rendu en cours de travail : {name}", who="local")
+                foc = list(self._hint_focus)
+                lb.capture(caption=f"Rendu en cours de travail : {name}" + (" (là où ça vient de changer)" if foc else ""), who="local", focus=foc or None)
         threading.Thread(target=work, daemon=True).start()
 
     # ---- le rôle d'Aurélie après chaque tâche de Jimmy : contrôler le rendu (sans un seul token)
     def _after_task(self) -> None:
         pages, files = sorted(self._dirty_pages), sorted(self._edited_files)
+        hints = list(self._hint_urls)
+        focus = list(self._hint_focus)
         self._dirty_pages.clear()
         self._edited_files.clear()
-        if not (pages or files) or not self.cfg.get("local_enabled", False) or not self.cfg.get("follow_check", True):
+        self._hint_urls.clear()
+        self._hint_focus.clear()
+        if not (pages or files or hints) or not self.cfg.get("local_enabled", False) or not self.cfg.get("follow_check", True):
             return
-        threading.Thread(target=self._aurelie_check, args=(pages, files), daemon=True).start()
+        threading.Thread(target=self._aurelie_check, args=(pages, files, hints, focus), daemon=True).start()
 
-    def _aurelie_check(self, pages: list, files: list = ()) -> None:
+    def _aurelie_check(self, pages: list, files: list = (), hints: list = (), focus: list = ()) -> None:
         """Après une tâche de Jimmy, Aurélie travaille pour de bon (sans un token) : elle RELIT les fichiers modifiés (syntaxe, secrets écrits en clair),
         puis, si une page était concernée, recharge le rendu, le mesure et l'envoie dans la conversation."""
         from PySide6.QtCore import QUrl as _QUrl
@@ -872,17 +900,20 @@ class WebJimmyWindow(W.JimmyWindow):
             self._bump_local("checks")
             cur = lb.current().get("url", "") or ""
             htmls = [p for p in pages if p.lower().endswith((".html", ".htm")) and Path(p).is_file()]
-            url = _QUrl.fromLocalFile(htmls[-1]).toString() if htmls else cur
-            if not pages or not url or url == "about:blank":
+            # pages réellement touchées (wiki, page glyphes…) : adresses testées par Jimmy + adresses déduites des fichiers modifiés ; la page ouverte seulement en dernier recours
+            from brain import siteurls
+            site_urls = [] if htmls else siteurls.pick(list(hints), allf, cur)
+            url = _QUrl.fromLocalFile(htmls[-1]).toString() if htmls else (site_urls[0] if site_urls else cur)
+            if not (pages or hints) or not url or url == "about:blank":
                 if not bad:
                     self.sig.dialog.emit("local", "jimmy", f"Jimmy, j'ai relu tes modifications ({names}) : {report}.")
                 return                                      # pas de page à afficher : la relecture suffit
-            res = lb.open(url, say=f"Je contrôle le rendu après les modifications ({names})")
+            res = lb.open(url, say=f"Je contrôle le rendu après les modifications ({names}) : {url}", thumb=False)
             if not res.get("ok"):
                 self.sig.dialog.emit("local", "jimmy", f"Jimmy, je n'ai pas pu ouvrir la page pour contrôler le rendu ({res.get('error') or 'chargement échoué'}).")
                 return
             rep = lb.report()
-            cap = lb.capture(caption=f"Rendu après modification : {names}", who="local")
+            cap = lb.capture(caption=f"Rendu après modification : {names}" + (" (au niveau de la modification)" if focus else ""), who="local", focus=list(focus) or None)
             text = live_tools._fmt_report(rep) if rep.get("ok") else "contrôle impossible"
             from brain import design as _design
             probs = _design.verdict((cap.get("audit") if cap.get("ok") else None) or {})
@@ -892,8 +923,27 @@ class WebJimmyWindow(W.JimmyWindow):
             n_err = int(res.get("errors", 0))
             summary = (f"Jimmy, j'ai relu tes modifications ({names}) : {report}. Côté rendu : {verdict}"
                        + (f" {n_err} erreur(s) JavaScript au chargement." if n_err else ""))
-            if cap.get("ok"):
-                summary += " La capture est dans la discussion."
+            shots = 1 if cap.get("ok") else 0
+            if cap.get("ok") and self.cfg.get("follow_views", True):
+                # d'autres vues de la MÊME page : mobile (390 px, là où ça casse le plus) puis page entière
+                where = " (au niveau de la modification)" if focus else ""
+                m = lb.capture(width=390, caption=f"Rendu mobile (390 px) : {names}{where}", who="local", focus=list(focus) or None)
+                shots += 1 if m.get("ok") else 0
+                full = lb.capture(full=True, caption=f"Page entière : {names}", who="local")
+                shots += 1 if full.get("ok") else 0
+            if shots:
+                summary += f" {'La capture est' if shots == 1 else str(shots) + ' captures sont'} dans la discussion."
+            extra = []
+            for u2 in site_urls[1:3]:                       # autres pages touchées (au plus deux de plus)
+                r2 = lb.open(u2, say=f"Je contrôle aussi : {u2}", thumb=False)
+                if r2.get("ok"):
+                    short = siteurls.short(u2)
+                    lb.capture(caption="Rendu : " + short, who="local", focus=list(focus) or None)
+                    if self.cfg.get("follow_views", True):
+                        lb.capture(width=390, caption="Rendu mobile : " + short, who="local", focus=list(focus) or None)
+                    extra.append(short)
+            if extra:
+                summary += " J'ai aussi contrôlé : " + ", ".join(extra) + "."
             self.sig.dialog.emit("local", "jimmy", summary)
             self._local_ctx = (self._local_ctx + [f"après les modifications de {names}, elle a contrôlé le rendu : {verdict}"])[-3:]
             self._bump_local("checks")
@@ -903,6 +953,13 @@ class WebJimmyWindow(W.JimmyWindow):
             self._announce_handoff("local", "jimmy", "contrôle terminé")
             self._set_actor("idle")
 
+    # ---- historique à la demande (comme sur Discord) : on n'affiche que la fin, le reste se charge quand on remonte
+    def _hist_state(self, remaining: int) -> None:
+        self.jsb.emit({"t": "hist_more", "n": int(remaining)})
+
+    def _hist_batch(self, begin: bool) -> None:
+        self.jsb.emit({"t": "hist_begin" if begin else "hist_end"})
+
     # ---- à la réouverture d'une discussion : ce qui avait été affiché revient
     def _replay_xfer(self, it: dict) -> None:
         self.jsb.emit({"t": "xfer", "from": it.get("frm", "local"), "to": it.get("to", "jimmy"), "why": it.get("why", ""), "name": self._local_name()})
@@ -911,17 +968,25 @@ class WebJimmyWindow(W.JimmyWindow):
         from PySide6.QtCore import QUrl as _QUrl
         f = str(it.get("file", ""))
         ok = bool(f) and Path(f).is_file()
+        who = it.get("who", "local")
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(f).toString() if ok else "", "file": f, "caption": it.get("caption", ""),
-                       "who": it.get("who", "local"), "name": self._local_name(), "replay": True, "missing": not ok})
+                       "who": who, "name": "Jimmy" if who == "jimmy" else self._local_name(), "replay": True, "missing": not ok})
 
     def _replay_feed(self, sid) -> None:
+        from PySide6.QtCore import QUrl as _QUrl2
         self.jsb.emit({"t": "feed_clear"})
         if not sid:
             return
         nm = lambda w: "Jimmy" if w == "jimmy" else self._local_name()  # noqa: E731
-        for it in extras.load(sid, kinds=("feed", "work", "xfer"))[-170:]:
+        for it in extras.load(sid, kinds=("feed", "work", "xfer", "thumb", "image"))[-170:]:
             k = it.get("kind")
-            if k == "work":
+            if k in ("thumb", "image"):
+                f = str(it.get("file", ""))
+                if f and Path(f).is_file():
+                    self.jsb.emit({"t": "feed_image", "src": _QUrl2.fromLocalFile(f).toString(), "file": f, "ts": it.get("ts", 0), "replay": True,
+                                   "caption": it.get("caption", "") if k == "thumb" else "Envoyé dans la conversation : " + str(it.get("caption", "")),
+                                   "who": it.get("who", "local")})
+            elif k == "work":
                 self.jsb.emit({"t": "work", **{a: b for a, b in it.items() if a != "kind"}, "replay": True})
             elif k == "xfer":
                 self.jsb.emit({"t": "feed_item", "who": it.get("frm", "local"), "ts": it.get("ts", 0),
@@ -932,8 +997,16 @@ class WebJimmyWindow(W.JimmyWindow):
         """Un rendu est prêt : il s'affiche dans la discussion (appelable depuis n'importe quel fil) et reste sauvegardé avec elle."""
         from PySide6.QtCore import QUrl as _QUrl
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(path).toString(), "file": path, "caption": caption, "who": who,
-                       "name": self._local_name()})
+                       "name": "Jimmy" if who == "jimmy" else self._local_name()})
         self._keep("image", file=path, caption=caption, who=who)
+
+    def _on_live_thumb(self, path: str, url: str, title: str) -> None:
+        """Une page vient de s'ouvrir dans le navigateur d'Aurélie : sa vignette va dans l'activité en direct (pas dans la discussion)."""
+        from PySide6.QtCore import QUrl as _QUrl
+        name = (title or url or "page")[:90]
+        src = _QUrl.fromLocalFile(path).toString()
+        self.jsb.emit({"t": "feed_image", "src": src, "file": path, "caption": f"Page ouverte : {name}", "who": "local"})
+        self._keep("thumb", file=path, caption=f"Page ouverte : {name}", who="local")
 
     # ---- qui travaille : Jimmy ou l'IA locale (affiché en haut de la fenêtre, avec les passages de l'un à l'autre)
     def _set_actor(self, who: str, why: str = "") -> None:

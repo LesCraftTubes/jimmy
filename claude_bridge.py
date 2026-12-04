@@ -376,18 +376,25 @@ class ClaudeBridge:
     def _local_hint(self, vision: bool = True) -> str:
         """Une phrase : Claude peut demander la recherche et la lecture à l'IA locale (gratuit pour l'abonnement).
         Le bloc « voir un site / une image » n'est ajouté que si le message en parle (vision=True)."""
-        if not (self.extra_env.get("JIMMY_LOCAL_PORT") and self.cfg.get("local_enabled", False)):
+        if not self.extra_env.get("JIMMY_LOCAL_PORT"):
             return ""
         if getattr(sys, "frozen", False):
             run = f"{sys.executable} --local"
         else:
             run = f"{sys.executable} {app_dir() / 'jimmy_local.py'}"
-        out = (f" Aide gratuite : pour chercher/lire un fichier, lister un dossier ou chercher sur Internet, demande d'abord "
-               f"à l'IA locale : {run} ask \"ta question\" (hors quota) ; garde le raisonnement et les modifications pour toi. ")
+        local_on = bool(self.cfg.get("local_enabled", False))
+        out = ""
+        if local_on:
+            out += (f" Aide gratuite : pour chercher/lire un fichier, lister un dossier ou chercher sur Internet, demande d'abord "
+                    f"à l'IA locale : {run} ask \"ta question\" (hors quota) ; garde le raisonnement et les modifications pour toi. ")
         if vision:
-            out += (f"POUR VOIR un site ou une image : {run} capture ADRESSE [--full] [--width 390] [--element SELECTEUR] [--look \"question\"] "
-                    f"(capture affichée à l'utilisateur + rapport texte : mesures exactes, erreurs, texte lu) ; {run} see CHEMIN_IMAGE \"question\". "
-                    f"Ne lis une image toi-même qu'en dernier recours (très coûteux). ")
+            if local_on:
+                out += (f"POUR VOIR un site : {run} capture ADRESSE [--full] [--width 390] [--element SELECTEUR] "
+                        f"(capture affichée à l'utilisateur + rapport texte : mesures exactes, erreurs, texte lu). ")
+            out += (f"JUGER une image ou un rendu (aspect, couleurs, mise en page) : regarde-la TOI-MÊME avec l'outil Read sur le fichier ; "
+                    f"l'IA locale n'analyse plus les images (elle le faisait mal), ne lui demande jamais. "
+                    f"IMAGES POUR L'UTILISATEUR : toute image de rendu ou de test que tu crées, ou qu'il te demande, s'envoie directement dans la discussion avec "
+                    f"{run} show CHEMIN_IMAGE \"légende\" (n'écris pas seulement son chemin). ")
         return out
 
     def _build_cmd(self, cli: str, resume: bool) -> list:

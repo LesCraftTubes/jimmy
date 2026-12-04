@@ -85,10 +85,15 @@ def job():
         me = SimpleNamespace(cfg=SimpleNamespace(get=lambda k, d=None: enabled.get(k, d)), sig=SimpleNamespace(dialog=SimpleNamespace(emit=lambda f, t, x: dlg.append((f, t, x)))),
                              _announce_handoff=lambda f, t, w="": ho.append((f, t)), _bump_local=lambda k: bumped.append(k))
         me._delegate_act_inner = lambda c, r: W.JimmyWindow._delegate_act_inner(me, c, r)
+        me._show_image = lambda r: W.JimmyWindow._show_image(me, r)
         n_imgs = len(images)
         R["act_cap"] = W.JimmyWindow._delegate_act(me, "capture", {"url": str(page), "full": True, "width": "0", "element": "", "caption": "Pour Jimmy"})
         R["act_imgs"] = len(images) - n_imgs
+        n_imgs2 = len(images)
         R["act_see"] = W.JimmyWindow._delegate_act(me, "see", {"path": R["cap"]["file"], "question": "Que dit la page ?"})
+        R["act_show"] = W.JimmyWindow._delegate_act(me, "show", {"path": R["cap"]["file"], "caption": "Image de test"})
+        R["act_imgs2"] = len(images) - n_imgs2
+        R["act_noimg"] = W.JimmyWindow._delegate_act(me, "show", {"path": str(work / "defects.txt")})
         R["act_secret"] = W.JimmyWindow._delegate_act(me, "see", {"path": str(work / "secret.png")})
         R["act_badurl"] = W.JimmyWindow._delegate_act(me, "capture", {"url": "ftp://x", "full": False, "width": "0", "element": "", "caption": ""})
         enabled["local_enabled"] = False
@@ -157,14 +162,16 @@ check("outil analyser_image : fichier secret refusé", "REFUSÉ" in R["tool_secr
 check("délégation : Jimmy reçoit le chemin, le rapport et le texte lu", "Capture enregistrée" in R["act_cap"] and "Problèmes" in R["act_cap"] and "BOUTIQUE" in R["act_cap"].upper())
 check("délégation : la capture s'affiche aussi pour l'utilisateur", R["act_imgs"] == 1)
 check("délégation : l'image n'est PAS renvoyée à Jimmy (texte seulement)", "base64" not in R["act_cap"] and len(R["act_cap"]) < 4000)
-check("délégation : analyse d'image", "TEXTE LU" in R["act_see"] and "BOUTIQUE" in R["act_see"].upper())
-check("délégation : fichier secret refusé", "REFUSÉ" in R["act_secret"])
+check("délégation : « see » n'analyse plus rien, il envoie l'image dans la discussion", "Image envoyée" in R["act_see"] and "TEXTE LU" not in R["act_see"] and "modèle de vision" not in R["act_see"])
+check("délégation : « show » envoie l'image (une copie gardée) dans la discussion, 2 envois = 2 images", "Image envoyée" in R["act_show"] and R["act_imgs2"] == 2)
+check("délégation : « show » refuse ce qui n'est pas une image", "pas une image" in R["act_noimg"] or "introuvable" in R["act_noimg"])
+check("délégation : fichier secret refusé", "refusé" in R["act_secret"].lower())
 check("délégation : mauvaise adresse -> message clair", "Impossible d'ouvrir" in R["act_badurl"])
 check("délégation : IA locale coupée -> Jimmy est prévenu", "désactivée" in R["act_off"])
 check("délégation : passages Jimmy -> Aurélie -> Jimmy annoncés", ("jimmy", "local") in R["act_ho"] and ("local", "jimmy") in R["act_ho"])
 check("délégation : Aurélie est toujours rendue à Jimmy (même en cas de refus)", R["act_ho"].count(("local", "jimmy")) == R["act_ho"].count(("jimmy", "local")) + 0 or R["act_ho"][-1] == ("local", "jimmy"))
 check("délégation : dialogue visible dans la discussion", any(f == "jimmy" for f, t, x in R["act_dlg"]) and any(f == "local" for f, t, x in R["act_dlg"]))
-check("délégation : comptée dans les statistiques", R["act_bump"].count("delegated") >= 4)
+check("délégation : comptée dans les statistiques", R["act_bump"].count("delegated") >= 2)
 check("galerie : captures retrouvées", len(live.list_captures()) >= 6)
 check("purge : rien de récent supprimé", live.purge_captures(14) == 0 and len(live.list_captures()) >= 6)
 
@@ -192,7 +199,8 @@ vision._auto.update(at=0.0, key="")
 import brain.engine as _eng
 
 _eng.downloaded_vision_models = lambda: [{"modelKey": "google/gemma-3-4b", "sizeMb": 3341}, {"modelKey": "qwen/qwen3-vl-4b", "sizeMb": 3333}, {"modelKey": "qwen/qwen2.5-vl-7b", "sizeMb": 6037}]
-check("modèle de vision choisi tout seul : Qwen3-VL en premier", vision.vision_model(SimpleNamespace(get=lambda k, d=None: d)) == "qwen/qwen3-vl-4b")
+check("modèle de vision : par défaut AUCUN (Jimmy regarde lui-même les images)", vision.vision_model(SimpleNamespace(get=lambda k, d=None: d)) == "")
+check("modèle de vision : « auto » retrouve l'ancien choix, Qwen3-VL en premier", vision.vision_model(SimpleNamespace(get=lambda k, d=None: {"vision_model": "auto"}.get(k, d))) == "qwen/qwen3-vl-4b")
 check("modèle de vision : le réglage de l'utilisateur prime", vision.vision_model(SimpleNamespace(get=lambda k, d=None: {"vision_model": "mon/modele"}.get(k, d))) == "mon/modele")
 check("modèle de vision : « off » le coupe", vision.vision_model(SimpleNamespace(get=lambda k, d=None: {"vision_model": "off"}.get(k, d))) == "")
 
@@ -204,7 +212,7 @@ _eng.free_vram_mb = lambda: 1500
 _eng._run = lambda cmd, t=60: cmds.append(cmd[1:]) or ""
 _eng.discover = lambda cfg=None: {"base": "http://127.0.0.1:1/v1", "chat": "x", "embed": "", "models": []}
 vision._auto.update(at=0.0, key="")
-with vision.vision_session(SimpleNamespace(get=lambda k, d=None: d)) as eng:
+with vision.vision_session(SimpleNamespace(get=lambda k, d=None: {"vision_model": "auto"}.get(k, d))) as eng:
     during = list(cmds)
 check("changement de modèle : la place manque -> le modèle de discussion est déchargé, le modèle de vision chargé",
       during[0] == ["unload", "coder"] and during[1][0] == "load" and during[1][1] == "qwen/qwen3-vl-4b" and "4096" in during[1] and eng.chat_model == "jimmy-vision")
@@ -212,13 +220,13 @@ check("changement de modèle : à la fin, le modèle de vision part et le modèl
       cmds[2] == ["unload", "jimmy-vision"] and cmds[3][:2] == ["load", "qwen2.5-coder-7b-instruct"] and "16384" in cmds[3] and "coder" in cmds[3])
 cmds.clear()
 _eng.free_vram_mb = lambda: 9000
-with vision.vision_session(SimpleNamespace(get=lambda k, d=None: d)):
+with vision.vision_session(SimpleNamespace(get=lambda k, d=None: {"vision_model": "auto"}.get(k, d))):
     pass
 check("changement de modèle : assez de place -> le modèle de discussion n'est PAS touché", all(c[0] != "unload" or c[1] == "jimmy-vision" for c in cmds) and cmds[0][0] == "load")
 cmds.clear()
 _eng.free_vram_mb = lambda: 1500
 try:
-    with vision.vision_session(SimpleNamespace(get=lambda k, d=None: d)):
+    with vision.vision_session(SimpleNamespace(get=lambda k, d=None: {"vision_model": "auto"}.get(k, d))):
         raise RuntimeError("panne pendant l'analyse")
 except RuntimeError:
     pass
@@ -249,7 +257,10 @@ check("ligne de commande : usage si incomplet", local_server.main(["capture"]) =
 import claude_bridge
 
 hint = claude_bridge.ClaudeBridge._local_hint(SimpleNamespace(extra_env={"JIMMY_LOCAL_PORT": "1"}, cfg=SimpleNamespace(get=lambda k, d=None: True if k == "local_enabled" else d)))
-check("Claude est prévenu : capture, see et économie de tokens", " capture " in hint and " see " in hint and "dernier recours" in hint)
+check("Claude est prévenu : capture, show, et regarde les images LUI-MÊME (l'IA locale n'en analyse plus)",
+      " capture " in hint and " show " in hint and "TOI-MÊME" in hint and " see " not in hint and "--look" not in hint and "ne lui demande jamais" in hint)
+hint_off = claude_bridge.ClaudeBridge._local_hint(SimpleNamespace(extra_env={"JIMMY_LOCAL_PORT": "1"}, cfg=SimpleNamespace(get=lambda k, d=None: False if k == "local_enabled" else d)))
+check("IA locale coupée : Claude peut quand même envoyer une image dans la discussion", " show " in hint_off and " ask " not in hint_off and " capture " not in hint_off)
 srv.shutdown()
 
 print("\nRESULTAT :", "TOUT EST OK" if not fails else f"{len(fails)} ECHEC(S) : {fails}")

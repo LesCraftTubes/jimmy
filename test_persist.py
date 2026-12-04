@@ -116,7 +116,11 @@ me = SimpleNamespace(bridge=SimpleNamespace(workdir=lambda: str(work), session_i
                      _replay_xfer=lambda it: log.append(("xfer", it.get("why"))),
                      _replay_image=lambda it: log.append(("image", it.get("caption"))),
                      _replay_feed=lambda sid: log.append(("feed", sid)))
+import types as _types
 me._replay_item = lambda it: W.JimmyWindow._replay_item(me, it)
+for _n in ("_history_items", "_emit_items", "_archive_session"):
+    setattr(me, _n, _types.MethodType(getattr(W.JimmyWindow, _n), me))
+me._hist_state = lambda n: None
 W.JimmyWindow._render_session(me, "sess-2", 60)
 kinds = [k for k, _ in log]
 check("rejeu : messages, captures, réponses d'Aurélie et dialogues dans l'ordre du temps", kinds[:5] == ["user", "local", "image", "assistant", "dialog"])

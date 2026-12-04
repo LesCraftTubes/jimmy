@@ -336,8 +336,12 @@ class JimmyWindow(QMainWindow):
         self._to_delete = None     # ancienne discussion à supprimer une fois la nouvelle confirmée
         self._extras_sid = None    # discussion à laquelle sont rattachés captures, dialogues et activité sauvegardés
         self._replaying = False    # vrai pendant le rejeu d'une discussion : rien n'est sauvegardé en double
+        self._hist = None          # historique complet de la discussion affichée + position (messages plus anciens chargés à la demande)
         self._dirty_pages = set()  # fichiers de site modifiés par Jimmy pendant la tâche : Aurélie contrôle le rendu à la fin
         self._edited_files = set() # tous les fichiers modifiés par Jimmy pendant la tâche : Aurélie les relit à la fin (syntaxe, secrets)
+        self._hint_urls = []       # adresses du site testées par Jimmy pendant la tâche (curl…) : Aurélie affiche CES pages, pas la dernière ouverte
+        self._hint_paths = []      # fichiers du site écrits par des commandes ssh (non vus comme Edit/Write)
+        self._hint_focus = []      # sélecteurs (ids, classes) de ce qui a été modifié : Aurélie descend jusque-là avant la capture
         self._note_inflight = ""   # mini-message de reprise envoyé mais pas encore confirmé (rejoué si l'envoi échoue)
         self._deferred = None      # discussion pleine rouverte : mémoire + suppression au prochain message
         self._long_retry = False
@@ -943,6 +947,7 @@ class JimmyWindow(QMainWindow):
         """Mémoire d'abord, puis suppression de l'ancienne (copie en corbeille, sauf si désactivé dans les réglages)."""
         # Rien n'est supprimé tout de suite : l'ancienne reste (grisée) jusqu'à ce que la nouvelle soit confirmée
         # (fichier présent + une réponse reçue). Si elle ne naît pas (limite d'usage, erreur), rien n'est perdu.
+        self._archive_session(sid)          # les messages suivent la nouvelle discussion : on pourra les remonter
         res = sessions.handoff(self.bridge.workdir(), sid, name, delete=False,
                                days=int(self.cfg.get("trash_days", 7)))
         self._handoff_note = res["message"]
@@ -960,6 +965,11 @@ class JimmyWindow(QMainWindow):
         self._bind_extras()
         old = self._to_delete
         if old and new and new != old and sessions.session_alive(wd, new):
+            self._archive_session(old)       # dernière copie des messages AVANT la suppression
+            try:
+                extras.carry_archive(new, old)                    # (au cas où le rattachement a eu lieu avant la copie)
+            except Exception:  # noqa: BLE001
+                pass
             self._to_delete = None
             self._note_inflight = ""
             sessions.finish_handoff(wd, old, new, days=int(self.cfg.get("trash_days", 7)))
@@ -1158,6 +1168,7 @@ class JimmyWindow(QMainWindow):
             self.remote.emit(event)
 
     def _clear_chat(self) -> None:
+        self._hist = None
         self.chat.clear()
         self._remote_emit({"type": "clear"})
 
@@ -1560,33 +1571,83 @@ class JimmyWindow(QMainWindow):
             self._keep("user", text=self._local_last_q)
         self._keep("local", text=text)
 
-    def _render_session(self, sid: str, limit: int = 60, notice: bool = False, feed: bool = True) -> None:
-        """Affiche une discussion : les messages de Claude ET ce qui avait été gardé (captures, messages d'Aurélie, dialogues, passages de main),
-        remis dans l'ordre où ça s'est passé. Le fil d'activité et le dernier rendu du panneau de droite reviennent aussi."""
+    def _archive_session(self, sid: str) -> None:
+        """Copie les messages d'une discussion qui va être remplacée (reprise de contexte) : la suite garde TOUT l'historique."""
+        try:
+            if sid and not extras.is_local(sid):
+                extras.archive(sid, sessions.load_timeline(self.bridge.workdir(), sid))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _history_items(self, sid: str) -> list:
+        """TOUT l'historique affichable d'une discussion, dans l'ordre : messages de Claude (y compris ceux des discussions
+        précédentes, archivés à chaque reprise de contexte) + captures, messages d'Aurélie, dialogues, passages de main."""
         wd = self.bridge.workdir()
-        timeline = sessions.load_timeline(wd, sid)
-        if notice and len(timeline) > limit:
-            self.add_system(f"{len(timeline) - limit} messages plus anciens masqués.")
-        # Seulement si la discussion est TROP LONGUE pour tout afficher : on écarte ce qui est plus ancien que le premier message affiché.
-        # Sinon on garde tout, y compris ce qui s'est passé avec Aurélie AVANT le premier message de Claude.
-        first = timeline[-limit][0] if len(timeline) > limit else 0.0
-        timeline = timeline[-limit:]
-        items = [(t, 0, ("msg", role, text)) for t, role, text in timeline]
-        for it in extras.load(sid, kinds=("image", "local", "user", "dialog", "xfer")):
-            if it.get("ts", 0) >= first:
-                items.append((it["ts"], 1, ("extra", it)))
+        items = []
+        seen = set()
+        if not extras.is_local(sid):
+            try:
+                sessions.recover_parents(wd, sid)      # reprises faites avant l'archivage : les anciennes discussions de la corbeille reviennent
+            except Exception:  # noqa: BLE001
+                pass
+        for t, role, text in sessions.load_timeline(wd, sid):
+            seen.add((round(float(t), 2), role))
+            items.append((t, 0, ("msg", role, text)))
+        for d in extras.load_archive(sid):          # discussions précédentes : seulement ce qui n'est pas déjà dans le fichier actuel
+            if (round(float(d.get("ts", 0)), 2), d["role"]) in seen:
+                continue
+            items.append((float(d.get("ts", 0)), 0, ("msg", d["role"], d["text"])))
+        for it in extras.load(sid, kinds=extras.SHOWN_KINDS):
+            items.append((it.get("ts", 0), 1, ("extra", it)))
         items.sort(key=lambda x: (x[0], x[1]))
+        return [x[2] for x in items]
+
+    def _emit_items(self, items: list) -> None:
         self._replaying = True
         try:
-            for _t, _p, payload in items:
+            for payload in items:
                 if payload[0] == "msg":
                     self.add_message(payload[1], payload[2])
                 else:
                     self._replay_item(payload[1])
         finally:
             self._replaying = False
+
+    def _hist_state(self, remaining: int) -> None:
+        """Dit à l'interface combien de messages plus anciens attendent (0 = tout est affiché). Surchargé par l'interface web."""
+
+    def _render_session(self, sid: str, limit: int = 60, notice: bool = False, feed: bool = True) -> None:
+        """Affiche la FIN d'une discussion (les `limit` derniers éléments : messages de Claude, captures, messages d'Aurélie, dialogues, passages de main,
+        remis dans l'ordre). Les plus anciens se chargent à la demande quand on remonte (voir load_older), comme sur Discord.
+        Le fil d'activité et le dernier rendu du panneau de droite reviennent aussi."""
+        items = self._history_items(sid)
+        start = max(0, len(items) - max(1, limit))
+        self._hist = {"sid": sid, "items": items, "pos": start}
+        self._emit_items(items[start:])
+        self._hist_state(start)
         if feed:
             self._replay_feed(sid)
+
+    def load_older(self, count: int = 40) -> None:
+        """Charge une page de messages plus anciens (appelé quand on remonte jusqu'en haut de la discussion, ou par le bouton)."""
+        h = getattr(self, "_hist", None)
+        if not h or h["pos"] <= 0:          # (changer de discussion remet h à None : voir _clear_chat)
+            self._hist_state(0)
+            return
+        lo = max(0, h["pos"] - max(10, count))
+        chunk = h["items"][lo:h["pos"]]
+        h["pos"] = lo
+        quiet, self._remote_quiet = self._remote_quiet, True      # le téléphone n'a pas à recevoir ces vieux messages à la suite
+        try:
+            self._hist_batch(True)
+            self._emit_items(chunk)
+        finally:
+            self._remote_quiet = quiet
+            self._hist_batch(False)
+        self._hist_state(lo)
+
+    def _hist_batch(self, begin: bool) -> None:
+        """Début / fin d'un lot de messages anciens à ranger AU-DESSUS de ce qui est affiché (surchargé par l'interface web)."""
 
     def _replay_item(self, it: dict) -> None:
         kind = it.get("kind")
@@ -1792,8 +1853,9 @@ class JimmyWindow(QMainWindow):
         return ans
 
     def _delegate_act_inner(self, cmd: str, req: dict) -> str:
-        """Jimmy (Claude) demande à Aurélie de CAPTURER une page ou d'ANALYSER une image : travail gratuit pour l'abonnement.
-        La capture s'affiche dans la discussion et dans le panneau de droite ; Jimmy reçoit un rapport TEXTE (pas l'image)."""
+        """Jimmy (Claude) demande à Aurélie de CAPTURER une page ou d'ENVOYER une image dans la discussion.
+        La capture s'affiche dans la discussion et dans le panneau de droite ; Jimmy reçoit un rapport TEXTE (mesures exactes, erreurs, texte lu)
+        et regarde l'image LUI-MÊME s'il veut juger l'aspect : l'IA locale n'analyse plus les images (elle le faisait mal)."""
         from brain import design, live, live_tools, vision
         try:
             if cmd == "capture":
@@ -1810,7 +1872,7 @@ class JimmyWindow(QMainWindow):
                 self.sig.dialog.emit("jimmy", "local", f"Capture de {url}" + (" (page entière)" if full else "")
                                      + (f", largeur {width} px" if width else "") + (f", élément {element}" if element else ""))
                 if url:
-                    res = lb.open(url)
+                    res = lb.open(url, thumb=False)
                     if not res.get("ok"):
                         ans = f"Impossible d'ouvrir la page : {res.get('error') or 'échec du chargement'}."
                         self.sig.dialog.emit("local", "jimmy", ans)
@@ -1821,39 +1883,41 @@ class JimmyWindow(QMainWindow):
                     self.sig.dialog.emit("local", "jimmy", ans)
                     return ans
                 rep = live_tools._fmt_report(lb.report())
-                look = str(req.get("look") or "").strip()
-                if look:
-                    # « regarde vraiment » : mesures + lecture du texte + modèle de vision (peut prendre une vingtaine de secondes)
-                    self.sig.dialog.emit("jimmy", "local", "Regarde le rendu : " + look[:200])
-                    ans = (f"Capture enregistrée : {cap['file']} ({cap['w']}×{cap['h']} px). L'utilisateur la voit déjà dans la discussion et dans le panneau de droite.\n"
-                           f"{rep}\n" + vision.analyze(self.cfg, cap["file"], look))
-                    self.sig.dialog.emit("local", "jimmy", "J'ai regardé le rendu : " + " ".join(ans.split("Ce que voit le modèle de vision")[-1].split())[:260])
-                else:
-                    try:
-                        seen = vision.ocr(cap["file"])
-                    except Exception as e:  # noqa: BLE001
-                        seen = f"(lecture du texte indisponible : {e})"
-                    facts = design.format_audit(cap.get("audit") or {})
-                    ans = (f"Capture enregistrée : {cap['file']} ({cap['w']}×{cap['h']} px). L'utilisateur la voit déjà dans la discussion et dans "
-                           f"le panneau de droite.\n{rep}\nMESURES EXACTES de la page (couleurs, contrastes, polices) :\n{facts}\n"
-                           f"Texte lu dans l'image :\n{seen[:1200] or '(aucun)'}\n"
-                           "(Pour un vrai regard sur l'aspect visuel, relance la commande capture avec --look \"ta question\".)")
-                    probs = design.verdict(cap.get("audit") or {})
-                    self.sig.dialog.emit("local", "jimmy", f"Capture faite ({cap['w']}×{cap['h']}). " + ("Problèmes mesurés : " + ", ".join(probs) + "." if probs else rep.splitlines()[-1][:220]))
+                try:
+                    seen = vision.ocr(cap["file"])
+                except Exception as e:  # noqa: BLE001
+                    seen = f"(lecture du texte indisponible : {e})"
+                facts = design.format_audit(cap.get("audit") or {})
+                NL = chr(10)
+                ans = (f"Capture enregistrée : {cap['file']} ({cap['w']}×{cap['h']} px). L'utilisateur la voit déjà dans la discussion et dans "
+                       f"le panneau de droite.{NL}{rep}{NL}MESURES EXACTES de la page (couleurs, contrastes, polices) :{NL}{facts}{NL}"
+                       f"Texte lu dans l'image :{NL}{seen[:1200] or '(aucun)'}{NL}"
+                       f"POUR JUGER L'ASPECT : regarde toi-même l'image (outil Read sur {cap['file']}). L'IA locale ne l'analyse plus.")
+                probs = design.verdict(cap.get("audit") or {})
+                self.sig.dialog.emit("local", "jimmy", f"Capture faite ({cap['w']}×{cap['h']}). " + ("Problèmes mesurés : " + ", ".join(probs) + "." if probs else rep.splitlines()[-1][:220]))
             else:
-                path = str(req.get("path", "")).strip()
-                self._announce_handoff("jimmy", "local", "il lui demande de regarder une image")
-                self.sig.dialog.emit("jimmy", "local", f"Regarde cette image : {Path(path).name}" + (f" — {req.get('question')}" if req.get("question") else ""))
-                if live._SECRET.search(Path(path).name):
-                    return "REFUSÉ : ce fichier pourrait contenir un secret."
-                ans = vision.analyze(self.cfg, path, str(req.get("question") or ""))
-                self.sig.dialog.emit("local", "jimmy", "Analyse faite : " + " ".join(ans.split())[:260])
+                ans = self._show_image(req)
         except Exception as e:  # noqa: BLE001
             ans = f"Je n'ai pas réussi : {e}. Fais-le toi-même."
         return ans
 
+    def _show_image(self, req: dict) -> str:
+        """Jimmy envoie une image (créée par lui : rendu, test, maquette...) directement dans la discussion. Aucune analyse par l'IA locale."""
+        from brain import live
+        path = str(req.get("path", "")).strip()
+        res = live.show_image(path, str(req.get("caption") or req.get("question") or ""), "jimmy")
+        if not res.get("ok"):
+            return f"Image non envoyée : {res.get('error')}."
+        return (f"Image envoyée dans la discussion : {res['file']}. L'utilisateur la voit. (L'IA locale n'analyse pas les images : "
+                f"si tu veux la regarder, ouvre-la toi-même avec l'outil Read sur ce fichier.)")
+
     def _delegate_act(self, cmd: str, req: dict) -> str:
         """Point d'entrée : quoi qu'il arrive (refus, erreur, succès), Aurélie est TOUJOURS rendue à Jimmy à la fin."""
+        if cmd in ("show", "see"):
+            try:
+                return self._show_image(req)      # pas besoin de l'IA locale : c'est Jimmy qui envoie l'image
+            except Exception as e:  # noqa: BLE001
+                return f"Image non envoyée : {e}."
         if not self.cfg.get("local_enabled", False):
             return "L'IA locale est désactivée : fais ce travail toi-même."
         try:
@@ -2079,6 +2143,9 @@ class JimmyWindow(QMainWindow):
         self._extras_sid = None
         self._dirty_pages.clear()
         self._edited_files.clear()
+        self._hint_urls.clear()
+        self._hint_paths.clear()
+        self._hint_focus.clear()
         self._replay_feed(None)
         self._refresh_ctx()
         self._clear_chat()

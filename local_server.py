@@ -4,11 +4,12 @@ outils de LECTURE (jamais d'écriture ni de commande : elles ne partent que d'un
 
 Côté Claude, trois commandes (ou `Jimmy.exe --local ...` sur la version installée) :
   jimmy_local.py ask "question"                      : travail de lecture / recherche
-  jimmy_local.py capture ADRESSE [--full] [--width N] [--element SELECTEUR] [--caption TEXTE] [--look "question"]
+  jimmy_local.py capture ADRESSE [--full] [--width N] [--element SELECTEUR] [--caption TEXTE]
                                                      : Aurélie ouvre la page dans son navigateur, la capture (visible par l'utilisateur dans la
                                                        discussion et dans le panneau de droite) et renvoie un rapport texte + les mesures exactes (couleurs,
-                                                       contrastes, polices) + le texte lu ; avec --look, Aurélie REGARDE aussi la capture (modèle de vision)
-  jimmy_local.py see CHEMIN_IMAGE ["question"]       : Aurélie analyse une image (texte lu, couleurs, modèle de vision s'il y en a un)
+                                                       contrastes, polices) + le texte lu. Pour JUGER l'aspect, Jimmy regarde l'image lui-même.
+  jimmy_local.py show CHEMIN_IMAGE ["légende"]       : envoie une image (créée par Jimmy : rendu, test, maquette...) directement dans la discussion
+                                                       (« see » fait la même chose : l'IA locale n'analyse plus les images)
 """
 import json
 import os
@@ -33,7 +34,7 @@ class _Handler(socketserver.StreamRequestHandler):
             cmd = str(req.get("cmd") or "ask")
             if cmd == "ask":
                 answer = srv.ask(str(req.get("question", ""))[:4000])
-            elif cmd in ("capture", "see") and srv.act:
+            elif cmd in ("capture", "see", "show") and srv.act:
                 answer = srv.act(cmd, {k: v for k, v in req.items() if k not in ("token", "cmd")})
             else:
                 answer = "Commande inconnue ou non disponible."
@@ -53,7 +54,7 @@ class LocalServer(socketserver.ThreadingTCPServer):
     def __init__(self, ask, act=None):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.ask = ask                       # ask(question) -> réponse (texte)
-        self.act = act                       # act(commande, paramètres) -> réponse (texte) : capture, see
+        self.act = act                       # act(commande, paramètres) -> réponse (texte) : capture, show
         self.token = secrets.token_hex(16)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -93,8 +94,8 @@ def request(payload: dict, port=None, token=None, timeout: float = 240.0) -> tup
         return False, f"L'IA locale ne répond pas ({e}) : fais ce travail toi-même."
 
 
-USAGE = ('Usage : jimmy_local.py ask "question" | capture ADRESSE [--full] [--width N] [--element SELECTEUR] [--caption TEXTE] [--look QUESTION] '
-         '| see CHEMIN_IMAGE ["question"]')
+USAGE = ('Usage : jimmy_local.py ask "question" | capture ADRESSE [--full] [--width N] [--element SELECTEUR] [--caption TEXTE] '
+         '| show CHEMIN_IMAGE ["légende"]')
 
 
 def _opt(args: list, name: str, default=""):
@@ -109,7 +110,7 @@ def _opt(args: list, name: str, default=""):
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("ask", "capture", "see") or len(argv) < 2:
+    if not argv or argv[0] not in ("ask", "capture", "see", "show") or len(argv) < 2:
         print(USAGE)
         return 2
     cmd, rest = argv[0], argv[1:]
@@ -118,11 +119,11 @@ def main(argv=None) -> int:
     elif cmd == "capture":
         full = "--full" in rest
         rest = [a for a in rest if a != "--full"]
-        width, element, caption, look = _opt(rest, "--width", "0"), _opt(rest, "--element"), _opt(rest, "--caption"), _opt(rest, "--look")
+        width, element, caption, _look = _opt(rest, "--width", "0"), _opt(rest, "--element"), _opt(rest, "--caption"), _opt(rest, "--look")   # --look ignoré : plus d'analyse par l'IA locale
         ok, answer = request({"cmd": "capture", "url": rest[0] if rest else "", "full": full, "width": width, "element": element,
-                              "caption": caption, "look": look})
+                              "caption": caption})
     else:
-        ok, answer = request({"cmd": "see", "path": rest[0], "question": " ".join(rest[1:])})
+        ok, answer = request({"cmd": "show", "path": rest[0], "caption": " ".join(rest[1:])})
     print(answer)
     return 0 if ok else 1
 

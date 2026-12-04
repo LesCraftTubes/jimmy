@@ -236,7 +236,7 @@ def register(reg) -> None:
                  "À utiliser pour « que fait Jimmy ? », « où en est-il ? », « qu'a-t-il modifié ? ».", {"_": "(aucun paramètre)"}, _t_jimmy_work, required=[], step="Activité"))
     reg.add(Tool("relire_fichiers", "Relit des fichiers (par exemple ceux que Jimmy vient de modifier) : erreurs de syntaxe (Python, JSON, JavaScript, HTML, CSS) et mots de passe ou clés écrits en clair.",
                  {"chemins": "chemins séparés par des points-virgules"}, _t_check_files, step="Relecture"))
-    reg.add(Tool("juger_rendu", "REGARDE vraiment le rendu d'une page : l'ouvre, la capture, mesure ses couleurs, contrastes et polices, et la regarde avec le modèle de vision. "
+    reg.add(Tool("juger_rendu", "REGARDE vraiment le rendu d'une page : l'ouvre, la capture, mesure ses couleurs, contrastes et polices (mesures exactes ; pas d'analyse visuelle : pour juger l'aspect, c'est Jimmy qui regarde la capture). "
                  "À utiliser pour juger le design, les couleurs, la lisibilité ou la mise en page d'un site.",
                  {"adresse": "adresse à ouvrir d'abord (facultatif si une page est déjà ouverte)", "question": "ce que tu veux savoir (facultatif)",
                   "largeur": "largeur en pixels, ex. 390 pour un mobile (facultatif)", "legende": "légende courte (facultatif)"}, _t_judge, required=[], step="Regard"))

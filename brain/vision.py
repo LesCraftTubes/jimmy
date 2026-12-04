@@ -165,12 +165,13 @@ PREFERRED = ("qwen3-vl", "gemma-3", "qwen2.5-vl", "vl")      # essayés sur ce P
 
 
 def vision_model(cfg) -> str:
-    """Modèle de vision à utiliser : celui des réglages, ou (si le champ est vide) un modèle de vision déjà installé dans LM Studio,
-    en préférant un petit modèle fiable. « off » dans les réglages = ne jamais s'en servir."""
+    """Modèle de vision à utiliser : SEULEMENT celui choisi explicitement dans les réglages (3/12/2026 : l'IA locale n'analyse plus les images
+    toute seule, elle le faisait mal ; Jimmy les regarde lui-même). Champ vide ou « off » = jamais. Mettre « auto » pour retrouver l'ancien
+    choix automatique d'un modèle de vision déjà installé dans LM Studio."""
     wanted = str((cfg.get("vision_model") if cfg is not None else "") or "").strip()
-    if wanted.lower() == "off":
+    if wanted.lower() in ("", "off"):
         return ""
-    if wanted:
+    if wanted.lower() != "auto":
         return wanted
     import time as _t
     if _t.time() - _auto["at"] > 120:                      # la liste des modèles installés change rarement : on ne la relit pas à chaque image

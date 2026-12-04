@@ -123,9 +123,14 @@ def _epoch(ts) -> float:
 
 def load_timeline(workdir: str, session_id: str) -> list:
     """Comme load_messages, mais avec l'heure : [(secondes, role, texte)] (réponses regroupées par tour)."""
+    return timeline_of(project_dir(workdir) / f"{session_id}.jsonl")
+
+
+def timeline_of(path: Path) -> list:
+    """[(secondes, role, texte)] d'un fichier de discussion (dans le dossier de Claude Code ou dans la corbeille de Jimmy)."""
     out = []
     cut = False
-    for d in _entries(project_dir(workdir) / f"{session_id}.jsonl"):
+    for d in _entries(path):
         content = (d.get("message") or {}).get("content")
         ts = _epoch(d.get("timestamp"))
         if d["type"] == "user":
@@ -558,6 +563,62 @@ def session_alive(workdir: str, session_id: str) -> bool:
         return False
     return any(d["type"] == "assistant" and _assistant_text((d.get("message") or {}).get("content"))
                for d in _entries(path))
+
+
+def recover_parents(workdir: str, session_id: str, max_depth: int = 8) -> int:
+    """Discussion née d'une reprise de contexte AVANT que Jimmy archive les anciens messages : retrouve les anciennes discussions dans la corbeille
+    (même nom, terminées juste avant) et archive leurs messages, pour qu'on puisse les remonter. Renvoie le nombre de messages récupérés.
+    Fait une seule fois par discussion (marque dans le dossier des éléments gardés)."""
+    import extras
+    if not session_id or not re.fullmatch(r"[\w-]+", session_id):
+        return 0
+    mark = extras._dir() / f"{session_id}.recovered"
+    if mark.exists():
+        return 0
+    got = 0
+    try:
+        td = trash_dir()
+        metas = []
+        if td.is_dir():
+            for f in td.glob("*.json"):
+                try:
+                    m = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if (td / f"{m.get('id', '')}.jsonl").is_file():
+                    metas.append(m)
+        cur_path, used = project_dir(workdir) / f"{session_id}.jsonl", {session_id}
+        for _ in range(max_depth):
+            first_raw, start = "", 0.0
+            for d in _entries(cur_path):
+                if d["type"] == "user":
+                    r = _user_text((d.get("message") or {}).get("content"), raw=True)
+                    if r:
+                        first_raw, start = r, _epoch(d.get("timestamp"))
+                        break
+            if not first_raw.startswith(RESUME_MARK) or not metas:
+                break
+            name, _goal = resume_info(first_raw)
+            best, best_end, best_tl = None, 0.0, []
+            for m in metas:
+                if m["id"] in used or _clean_name(m.get("name", "")) != _clean_name(name or ""):
+                    continue
+                tl = timeline_of(td / f"{m['id']}.jsonl")
+                end = max([t for t, _r, _x in tl] or [0.0])
+                if tl and (not start or end <= start + 300) and end > best_end:
+                    best, best_end, best_tl = m, end, tl
+            if best is None:
+                break
+            used.add(best["id"])
+            got += extras.archive(session_id, best_tl)
+            cur_path = td / f"{best['id']}.jsonl"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        mark.write_text(time.strftime("%Y-%m-%d %H:%M"), encoding="utf-8")
+    except OSError:
+        pass
+    return got
 
 
 def finish_handoff(workdir: str, old_id: str, new_id: str, days: int = 7) -> bool:

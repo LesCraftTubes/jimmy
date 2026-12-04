@@ -496,6 +496,8 @@ html[data-look="cyber"] .agent { border-radius: 2px; } html[data-look="cyber"] .
 
 /* ---- le travail de Jimmy en direct dans le fil d'activité */
 .feed-row.work { grid-template-columns: 52px 1fr 22px; align-items: start; }
+.feed-row.img img { display: block; width: 100%; max-height: 230px; object-fit: cover; object-position: top; margin-top: 6px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; background: var(--elev2); transition: border-color .2s; }
+.feed-row.img img:hover { border-color: var(--c); }
 .feed-row.work .lbl { display: block; color: var(--text); }
 .feed-row.work .tgt { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 6px; background: var(--elev2); color: var(--muted); font-family: var(--mono); font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .feed-row.work .tgt[hidden], .feed-row.work .res[hidden], .feed-row.work details[hidden] { display: none; }
@@ -527,3 +529,13 @@ html[data-look="cyber"] .agent { border-radius: 2px; } html[data-look="cyber"] .
 @container (max-width: 1340px) { .duo { order: 3; flex: 1 0 100%; padding: 2px 0 0; } .status-text span { max-width: 38vw; } }
 @container (max-width: 860px) { .top-right .select { display: none; } .status-text span { display: none; } }
 @container (max-width: 620px) { .top-right .seg { display: none; } }
+
+/* ---- historique à la demande : bandeau en haut de la discussion */
+.older { text-align: center; margin: 0 auto 14px; }
+.older button { display: inline-flex; align-items: center; gap: 7px; background: var(--elev); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 20px; padding: 6px 14px; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; transition: border-color .2s, background .2s; }
+.older button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--elev)); }
+.older button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.older.busy button { opacity: .7; cursor: progress; }
+.older.busy button svg { animation: olderPulse 1s ease-in-out infinite; }
+.older.end span { display: inline-block; font-size: 11px; color: var(--faint); border: 1px dashed var(--border); border-radius: 20px; padding: 3px 12px; }
+@keyframes olderPulse { 50% { transform: translateY(-3px); } }
