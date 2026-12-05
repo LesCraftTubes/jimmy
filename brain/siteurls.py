@@ -19,6 +19,8 @@ _SKIP = ("phpmyadmin", "sessions/", "uploads/", "cache", "vendor/", "node_module
 _RULES = ((r"^(.*)/_contenu/([\w-]+)\.php$", r"/\1/\2/"), (r"^(.*)/([\w-]+)/index\.(?:php|html?)$", r"/\1/\2/"))
 _WRITE = re.compile(r"sed\s+-i|cat\s*>|\btee\b|\bcp\s|\bmv\s|>>|python3?\s+-|\bscp\b", re.I)
 _cache = {"at": 0.0, "data": {}}
+# adresses qui ne sont pas des pages (réponses JSON, webhooks, API, exports...) : jamais capturées
+_NOT_PAGE = re.compile(r"(?:^|/)(?:api|ajax|ws|webhooks?|status|ping|health|export|download|checkout|cron)(?:[./?]|$)|\.(?:json|xml|txt|csv|png|jpe?g|gif|webp|svg|ico|zip|pdf)(?:\?|$)", re.I)
 
 
 def profile() -> dict:
@@ -115,7 +117,10 @@ def urls_from_command(cmd: str) -> list[str]:
     if rx is None:
         return out
     for m in rx.finditer(cmd or ""):
-        out.append(_clean(m.group(1) or "/"))
+        path = m.group(1) or "/"
+        if _NOT_PAGE.search(path.split("#")[0]):
+            continue                         # point d'accès technique (JSON, webhook, état...) : pas une page à montrer
+        out.append(_clean(path))
     if _WRITE.search(cmd or ""):
         for m in _srv_re().finditer(cmd or ""):
             u = url_from_path("/srv/http/" + m.group(1))

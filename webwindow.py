@@ -885,6 +885,7 @@ class WebJimmyWindow(W.JimmyWindow):
         lb = self._live
         allf = list(dict.fromkeys(list(files) + list(pages)))
         names = ", ".join(dict.fromkeys(Path(p).name for p in allf))[:90]
+        self._post_task = True                          # rendus de fin de tâche : affichés AVANT le résumé de Jimmy
         try:
             self._announce_handoff("jimmy", "local", f"il a modifié {len(allf)} fichier(s)")
             self._on_live_action(f"Je relis les {len(allf)} fichier(s) modifiés ({names})")
@@ -912,6 +913,10 @@ class WebJimmyWindow(W.JimmyWindow):
             if not res.get("ok"):
                 self.sig.dialog.emit("local", "jimmy", f"Jimmy, je n'ai pas pu ouvrir la page pour contrôler le rendu ({res.get('error') or 'chargement échoué'}).")
                 return
+            if not lb.page_ok():                        # réponse JSON, page vide... : rien à montrer, pas de capture inutile
+                if not bad:
+                    self.sig.dialog.emit("local", "jimmy", f"Jimmy, j'ai relu tes modifications ({names}) : {report}.")
+                return
             rep = lb.report()
             cap = lb.capture(caption=f"Rendu après modification : {names}" + (" (au niveau de la modification)" if focus else ""), who="local", focus=list(focus) or None)
             text = live_tools._fmt_report(rep) if rep.get("ok") else "contrôle impossible"
@@ -924,7 +929,7 @@ class WebJimmyWindow(W.JimmyWindow):
             summary = (f"Jimmy, j'ai relu tes modifications ({names}) : {report}. Côté rendu : {verdict}"
                        + (f" {n_err} erreur(s) JavaScript au chargement." if n_err else ""))
             shots = 1 if cap.get("ok") else 0
-            if cap.get("ok") and self.cfg.get("follow_views", True):
+            if cap.get("ok") and self.cfg.get("follow_views", False):   # vues mobile + page entière : seulement si activées (une capture suffit)
                 # d'autres vues de la MÊME page : mobile (390 px, là où ça casse le plus) puis page entière
                 where = " (au niveau de la modification)" if focus else ""
                 m = lb.capture(width=390, caption=f"Rendu mobile (390 px) : {names}{where}", who="local", focus=list(focus) or None)
@@ -936,10 +941,10 @@ class WebJimmyWindow(W.JimmyWindow):
             extra = []
             for u2 in site_urls[1:3]:                       # autres pages touchées (au plus deux de plus)
                 r2 = lb.open(u2, say=f"Je contrôle aussi : {u2}", thumb=False)
-                if r2.get("ok"):
+                if r2.get("ok") and lb.page_ok():
                     short = siteurls.short(u2)
                     lb.capture(caption="Rendu : " + short, who="local", focus=list(focus) or None)
-                    if self.cfg.get("follow_views", True):
+                    if self.cfg.get("follow_views", False):
                         lb.capture(width=390, caption="Rendu mobile : " + short, who="local", focus=list(focus) or None)
                     extra.append(short)
             if extra:
@@ -950,6 +955,7 @@ class WebJimmyWindow(W.JimmyWindow):
         except Exception as e:  # noqa: BLE001
             self._on_live_action(f"Contrôle du rendu interrompu : {e}")
         finally:
+            self._post_task = False
             self._announce_handoff("local", "jimmy", "contrôle terminé")
             self._set_actor("idle")
 
@@ -970,7 +976,8 @@ class WebJimmyWindow(W.JimmyWindow):
         ok = bool(f) and Path(f).is_file()
         who = it.get("who", "local")
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(f).toString() if ok else "", "file": f, "caption": it.get("caption", ""),
-                       "who": who, "name": "Jimmy" if who == "jimmy" else self._local_name(), "replay": True, "missing": not ok})
+                       "who": who, "name": "Jimmy" if who == "jimmy" else self._local_name(), "replay": True, "missing": not ok,
+                       "before": bool(it.get("before"))})
 
     def _replay_feed(self, sid) -> None:
         from PySide6.QtCore import QUrl as _QUrl2
@@ -996,9 +1003,10 @@ class WebJimmyWindow(W.JimmyWindow):
     def _on_live_image(self, path: str, caption: str, who: str = "local") -> None:
         """Un rendu est prêt : il s'affiche dans la discussion (appelable depuis n'importe quel fil) et reste sauvegardé avec elle."""
         from PySide6.QtCore import QUrl as _QUrl
+        before = bool(getattr(self, "_post_task", False)) and who == "local"
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(path).toString(), "file": path, "caption": caption, "who": who,
-                       "name": "Jimmy" if who == "jimmy" else self._local_name()})
-        self._keep("image", file=path, caption=caption, who=who)
+                       "name": "Jimmy" if who == "jimmy" else self._local_name(), "before": before})
+        self._keep("image", file=path, caption=caption, who=who, before=before)
 
     def _on_live_thumb(self, path: str, url: str, title: str) -> None:
         """Une page vient de s'ouvrir dans le navigateur d'Aurélie : sa vignette va dans l'activité en direct (pas dans la discussion)."""

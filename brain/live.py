@@ -368,6 +368,22 @@ class LiveBrowser(QObject):
         text_chars: (d.body ? d.body.innerText.length : 0)});
     })()"""
 
+    _PAGE_JS = """(() => { const b = document.body; if (!b) return 'no';
+      const ct = (document.contentType || '').toLowerCase(), txt = (b.innerText || '').trim();
+      if (!ct.includes('html')) return 'no';
+      if (/^[\\[{]/.test(txt) && document.querySelectorAll('body *').length < 6) return 'no';
+      return (document.querySelectorAll('body *').length >= 3 && txt.length >= 20) ? 'yes' : 'no'; })()"""
+
+    def page_ok(self) -> bool:
+        """Vraie page web à montrer ? Non pour une réponse JSON (« {"ok":false} »), un fichier texte ou une page presque vide."""
+        with self._lock:
+            def start(done) -> None:
+                if self._page is None:
+                    done({"ok": False})
+                    return
+                self._js(self._PAGE_JS, lambda raw: done({"ok": str(raw).strip("'\"") == "yes"}))
+            return bool(self._run(start, 10).get("ok"))
+
     def report(self) -> dict:
         """Rapport sur la page ouverte : titres, images cassées, débordements, erreurs JavaScript... (rien n'est modifié)."""
         with self._lock:

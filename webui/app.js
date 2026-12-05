@@ -549,7 +549,10 @@ function addImage(e) {
   const img = $("img", d); $("figcaption span", d).textContent = e.caption || "Rendu";
   if (e.missing) { img.remove(); $("button", d).remove(); $("figcaption span", d).textContent = (e.caption || "Rendu") + " (image supprimée : les rendus sont gardés un nombre de jours limité)"; }
   else { img.onload = () => scrollDown(!e.replay); img.src = e.src; img.onclick = () => openLightbox(e); $("button", d).onclick = () => openLightbox(e); }
-  put(d); refreshEmpty(); scrollDown(true);
+  /* rendus de fin de tâche : placés AVANT la dernière réponse de Jimmy (le résumé reste en dernier) */
+  const box = S.into || chat, last = e.before ? [...box.querySelectorAll(":scope > .msg.assistant:not(.dialog):not(.live)")].pop() : null;
+  if (last) box.insertBefore(d, last); else put(d);
+  refreshEmpty(); scrollDown(true);
   if (!e.replay && !e.missing) feedImage({ src: e.src, file: e.file, caption: "Envoyé dans la conversation : " + (e.caption || "image"), who });
 }
 /* vignette dans le fil d'activité (rendus, images envoyées, pages ouvertes) : un clic l'agrandit */
