@@ -110,6 +110,11 @@ def _opt(args: list, name: str, default=""):
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    for _f in (sys.stdout, sys.stderr):                      # la console Windows (cp1252) plantait sur les caractères spéciaux (◆) et bloquait la session
+        try:
+            _f.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
     if not argv or argv[0] not in ("ask", "capture", "see", "show") or len(argv) < 2:
         print(USAGE)
         return 2

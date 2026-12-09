@@ -1,5 +1,8 @@
 ﻿# Historique des versions
 
+## 2.6.2
+- **Plus d'erreur « Unhandled exception in script main » quand l'IA locale fait des captures.** Un caractère spécial dans le texte d'une page (comme le losange ◆) faisait planter le programme de capture sur la console Windows, ce qui affichait une fenêtre d'erreur et bloquait Jimmy en attendant. Le texte est maintenant toujours lu en UTF-8 : plus de plantage, et les captures reviennent normalement.
+
 ## 2.6.0
 - **Une discussion garde tout son historique, même après une reprise de contexte.** Quand une discussion est presque pleine, Jimmy continue dans une nouvelle, mais les anciens messages, captures et dialogues sont maintenant copiés avec elle : rien ne disparaît, plus d'écran qui se vide au moment du changement. Les reprises faites avant cette version sont retrouvées toutes seules dans la corbeille de Jimmy quand elles y sont encore.
 - **Les anciens messages se chargent quand tu remontes, comme sur Discord.** Seule la fin de la discussion est affichée (donc plus fluide, même avec des centaines de messages). En remontant, ou en cliquant sur « Charger les messages plus anciens », un lot de messages plus anciens se pose au-dessus et tu restes exactement où tu lisais. Tout en haut, « Début de la discussion ».
