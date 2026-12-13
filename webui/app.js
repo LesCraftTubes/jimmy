@@ -540,15 +540,17 @@ function openLightbox(it) { L.cur = it; $("#lbImg").src = it.src; $("#lbCap").te
 $("#lbClose").onclick = () => { $("#lightbox").hidden = true; };
 $("#lightbox").onclick = e => { if (e.target.id === "lightbox") $("#lightbox").hidden = true; };
 $("#lbAttach").onclick = () => { if (L.cur) call("liveAttach", L.cur.file); $("#lightbox").hidden = true; };
+$("#lbCopy").onclick = () => { if (L.cur) call("liveCopy", L.cur.file); };
+$("#lbSave").onclick = () => { if (L.cur) call("liveSave", L.cur.file, L.cur.caption || ""); };
 function addImage(e) {
   closeSteps();
   const who = e.who || "local", d = document.createElement("div"); d.className = "msg image";
   d.style.setProperty("--c", who === "jimmy" ? "var(--accent)" : who === "user" ? "var(--muted)" : "var(--local)");
-  d.innerHTML = '<div class="who"><i></i><b></b></div><figure><img alt=""><figcaption><span></span><button type="button">Agrandir</button></figcaption></figure>';
+  d.innerHTML = '<div class="who"><i></i><b></b></div><figure><img alt=""><figcaption><span></span><span class="fbtns"><button type="button" class="cp">Copier</button><button type="button" class="sv">Enregistrer…</button><button type="button" class="ag">Agrandir</button></span></figcaption></figure>';
   $("b", d).textContent = who === "user" ? "CAPTURE · TOI" : who === "jimmy" ? "JIMMY · IMAGE" : (e.name || S.localName).toUpperCase() + " · RENDU";
   const img = $("img", d); $("figcaption span", d).textContent = e.caption || "Rendu";
-  if (e.missing) { img.remove(); $("button", d).remove(); $("figcaption span", d).textContent = (e.caption || "Rendu") + " (image supprimée : les rendus sont gardés un nombre de jours limité)"; }
-  else { img.onload = () => scrollDown(!e.replay); img.src = e.src; img.onclick = () => openLightbox(e); $("button", d).onclick = () => openLightbox(e); }
+  if (e.missing) { img.remove(); $(".fbtns", d).remove(); $("figcaption span", d).textContent = (e.caption || "Rendu") + " (image supprimée : les rendus sont gardés un nombre de jours limité)"; }
+  else { img.onload = () => scrollDown(!e.replay); img.src = e.src; img.onclick = () => openLightbox(e); $(".ag", d).onclick = () => openLightbox(e); $(".cp", d).onclick = () => call("liveCopy", e.file); $(".sv", d).onclick = () => call("liveSave", e.file, e.caption || ""); }
   /* rendus de fin de tâche : placés AVANT la dernière réponse de Jimmy (le résumé reste en dernier) */
   const box = S.into || chat, last = e.before ? [...box.querySelectorAll(":scope > .msg.assistant:not(.dialog):not(.live)")].pop() : null;
   if (last) box.insertBefore(d, last); else put(d);

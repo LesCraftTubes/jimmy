@@ -539,3 +539,5 @@ html[data-look="cyber"] .agent { border-radius: 2px; } html[data-look="cyber"] .
 .older.busy button svg { animation: olderPulse 1s ease-in-out infinite; }
 .older.end span { display: inline-block; font-size: 11px; color: var(--faint); border: 1px dashed var(--border); border-radius: 20px; padding: 3px 12px; }
 @keyframes olderPulse { 50% { transform: translateY(-3px); } }
+
+.msg.image .fbtns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }

@@ -1,5 +1,8 @@
 ﻿# Historique des versions
 
+## 2.7.0
+- **Copier et enregistrer les images (et les GIF) de la conversation.** Sous chaque image envoyée dans la discussion, et dans la vue agrandie, deux nouveaux boutons : **Copier** (l'image va dans le presse-papiers : colle-la ensuite avec Ctrl+V dans Discord, un document, Paint... ; un GIF est collé comme fichier, il reste animé) et **Enregistrer sous…** (tu choisis où l'enregistrer, le dossier est retenu pour la fois suivante).
+
 ## 2.6.2
 - **Plus d'erreur « Unhandled exception in script main » quand l'IA locale fait des captures.** Un caractère spécial dans le texte d'une page (comme le losange ◆) faisait planter le programme de capture sur la console Windows, ce qui affichait une fenêtre d'erreur et bloquait Jimmy en attendant. Le texte est maintenant toujours lu en UTF-8 : plus de plantage, et les captures reviennent normalement.
 

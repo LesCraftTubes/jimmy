@@ -116,6 +116,64 @@ class Bridge(QObject):
         if any(r.get("file") == file for r in live.list_captures(300)):
             self._later(lambda: self.win.attach_paths([file]))
 
+    # ---- rendus : copier dans le presse-papiers / enregistrer où l'on veut (13/12/2026)
+    def _capture_path(self, file: str):
+        """Le chemin d'un rendu de la conversation (et seulement d'un rendu connu) : jamais un fichier quelconque."""
+        from brain import live
+        if file and any(r.get("file") == file for r in live.list_captures(300)):
+            p = Path(file)
+            return p if p.is_file() else None
+        return None
+
+    @Slot(str)
+    def liveCopy(self, file: str) -> None:
+        """Copie l'image dans le presse-papiers : collable dans Discord, un document, Paint... (un GIF est aussi collé comme fichier : il reste animé)."""
+        p = self._capture_path(file)
+        if not p:
+            self.emit({"t": "toast", "text": "Image introuvable (les rendus sont gardés un nombre de jours limité).", "err": True})
+            return
+
+        def run():
+            from PySide6.QtCore import QMimeData
+            from PySide6.QtGui import QImage
+            md = QMimeData()
+            md.setUrls([QUrl.fromLocalFile(str(p))])
+            img = QImage(str(p))
+            if not img.isNull():
+                md.setImageData(img)
+            QGuiApplication.clipboard().setMimeData(md)
+            gif = p.suffix.lower() == ".gif"
+            self.emit({"t": "toast", "text": "GIF copié : colle-le (Ctrl+V), il reste animé." if gif else "Image copiée : colle-la (Ctrl+V) où tu veux."})
+        self._later(run)
+
+    @Slot(str, str)
+    def liveSave(self, file: str, caption: str = "") -> None:
+        """Enregistre l'image où l'on veut (fenêtre « Enregistrer sous »), en retenant le dernier dossier choisi."""
+        p = self._capture_path(file)
+        if not p:
+            self.emit({"t": "toast", "text": "Image introuvable (les rendus sont gardés un nombre de jours limité).", "err": True})
+            return
+
+        def run():
+            start = Path(str(self.win.cfg.get("save_dir", "") or (Path.home() / "Pictures")))
+            if not start.is_dir():
+                start = Path.home()
+            name = re.sub(r'[\\/:*?"<>|]+', "", (caption or "").strip())[:60].strip() or p.stem
+            ext = p.suffix.lower()
+            filt = "GIF animé (*.gif)" if ext == ".gif" else "Image (*%s)" % ext
+            dest, _ = QFileDialog.getSaveFileName(self.win, "Enregistrer l'image", str(start / (name + ext)), filt + ";;Tous les fichiers (*)")
+            if not dest:
+                return
+            if not Path(dest).suffix:
+                dest += ext
+            try:
+                shutil.copy2(p, dest)
+                self.win.cfg.set("save_dir", str(Path(dest).parent))
+                self.emit({"t": "toast", "text": "Enregistrée : " + dest})
+            except OSError as e:
+                self.emit({"t": "toast", "text": "Enregistrement impossible : " + str(e), "err": True})
+        self._later(run)
+
     @Slot(str, str)
     def setUi(self, key: str, value: str) -> None:
         """Enregistre un réglage d'apparence dans la configuration de Jimmy (et non dans le stockage de la page, peu fiable d'une session à l'autre)."""
