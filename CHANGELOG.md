@@ -1,4 +1,9 @@
-﻿# Historique des versions
+# Historique des versions
+
+## 2.7.2
+
+- **Les images s'affichent vraiment sur le téléphone.** L'appli mobile pouvait rester bloquée sur une ancienne version gardée en cache (ou restée ouverte en arrière-plan) qui ignorait les images. Maintenant, dès qu'elle se reconnecte au PC, elle vérifie la version de Jimmy et se met à jour toute seule (un seul rechargement automatique).
+- L'appli mobile charge toujours sa dernière version quand le PC est joignable ; le cache ne sert plus qu'en cas de coupure.
 
 ## 2.7.1
 

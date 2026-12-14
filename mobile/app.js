@@ -8,6 +8,14 @@
     del(k) { try { localStorage.removeItem(k); } catch { /* idem */ } },
   };
 
+  const BUILD = '__JIMMY_VERSION__';    // remplacé par le PC au moment de servir le fichier (version de Jimmy)
+  // Le PC a une autre version que cette page (appli restée ouverte ou ancien cache) : on vide le cache et on recharge, une seule fois par version.
+  async function refreshApp(v) {
+    try { if (sessionStorage.getItem('jimmy.reloaded') === v) return; sessionStorage.setItem('jimmy.reloaded', v); } catch { return; }
+    try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch { /* rien */ }
+    try { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.update(); } catch { /* rien */ }
+    location.reload();
+  }
   let token = LS.get('jimmy.token', null);
   const opts = Object.assign({ tts: true, converse: false, awake: false, rate: 1.1 }, LS.get('jimmy.opts', {}));
   let ws = null, retry = 0, retryTimer = null;
@@ -188,6 +196,7 @@
         token = null; LS.del('jimmy.token'); showPair('Ce téléphone n’est plus relié. Scanne de nouveau le QR code.'); break;
       case 'sessions': setSessions(ev.items, ev.current); break;
       case 'hello':
+        if (ev.version && ev.version !== BUILD) { refreshApp(ev.version); }
         connected = true; retry = 0;
         chat.innerHTML = '';
         stepBox = null; gallery = [];

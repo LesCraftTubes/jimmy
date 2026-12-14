@@ -253,7 +253,8 @@ class RemoteServer:
                 gallery = self.h.remote_gallery() if hasattr(self.h, "remote_gallery") else []
             except Exception:  # noqa: BLE001
                 gallery = []
-            await ws.send_json({"type": "hello", "device": dev["name"], "state": self.h.remote_snapshot(),
+            from version import __version__
+            await ws.send_json({"type": "hello", "version": __version__, "device": dev["name"], "state": self.h.remote_snapshot(),
                                 "history": list(self._history), "gallery": gallery})
             async for m in ws:
                 if m.type != WSMsgType.TEXT:
@@ -332,7 +333,17 @@ class RemoteServer:
         async def index(request):
             return web.FileResponse(md / "index.html", headers={"Cache-Control": "no-cache"})
 
+        async def app_js(request):
+            # la page connaît ainsi la version du PC : si elles diffèrent (vieux cache du téléphone), elle se recharge seule
+            from version import __version__
+            try:
+                js = (md / "app.js").read_text(encoding="utf-8").replace("__JIMMY_VERSION__", __version__)
+            except OSError:
+                return web.Response(status=404)
+            return web.Response(text=js, content_type="application/javascript", charset="utf-8", headers={"Cache-Control": "no-cache"})
+
         app.router.add_get("/", index)
+        app.router.add_get("/app.js", app_js)
         if md.is_dir():
             app.router.add_static("/", md, show_index=False)
         return app
