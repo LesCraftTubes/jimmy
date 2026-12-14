@@ -481,5 +481,5 @@
   const hm = /[#&]pair=([A-Za-z0-9]+)/.exec(location.hash);
   if (hm) { history.replaceState(null, '', location.pathname); $('#pair-code').value = hm[1]; token = null; LS.del('jimmy.token'); showPair(); pair(hm[1]); }
   else connect();
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js?v=' + BUILD).catch(() => {});
 })();

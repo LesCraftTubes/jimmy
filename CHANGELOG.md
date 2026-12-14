@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 2.7.4
+
+- **Les images et la galerie arrivent enfin sur le téléphone.** La vraie cause : le relais Internet (Cloudflare) gardait en mémoire plusieurs heures une ancienne version de l'appli mobile, quoi que fasse le téléphone (même après désinstallation). Les fichiers de l'appli portent maintenant le numéro de version dans leur adresse : à chaque mise à jour de Jimmy, le téléphone reçoit forcément la bonne version.
+
 ## 2.7.3
 
 - **Sur le téléphone, on distingue enfin Jimmy et l'IA locale.** Chaque réponse porte maintenant une étiquette : « JIMMY » ou « NOM · IA LOCALE » (avec la couleur de l'IA locale). Les dialogues entre les deux montrent « qui → à qui ». Fini aussi les messages de l'IA locale envoyés en double.

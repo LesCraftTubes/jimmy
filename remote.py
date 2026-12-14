@@ -335,7 +335,16 @@ class RemoteServer:
         md = mobile_dir()
 
         async def index(request):
-            return web.FileResponse(md / "index.html", headers={"Cache-Control": "no-cache"})
+            # Le relais Cloudflare garde app.js / style.css / sw.js plusieurs heures (même avec no-cache) : l'adresse change à chaque version,
+            # donc le téléphone reçoit toujours les fichiers de la version en cours (l'HTML, lui, n'est jamais gardé).
+            from version import __version__
+            try:
+                html = (md / "index.html").read_text(encoding="utf-8")
+            except OSError:
+                return web.Response(status=404)
+            for name in ("style.css", "app.js", "manifest.webmanifest"):
+                html = html.replace(f'"{name}"', f'"{name}?v={__version__}"')
+            return web.Response(text=html, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-cache"})
 
         async def app_js(request):
             # la page connaît ainsi la version du PC : si elles diffèrent (vieux cache du téléphone), elle se recharge seule
