@@ -317,8 +317,12 @@ class RemoteServer:
             resp = await handler(request)
             resp.headers.setdefault("X-Content-Type-Options", "nosniff")
             resp.headers.setdefault("Referrer-Policy", "no-referrer")
-            if request.path.startswith("/api"):
+            if request.path.startswith("/api/img/"):
+                pass                                                 # les images gardent leur cache privé
+            elif request.path.startswith("/api"):
                 resp.headers["Cache-Control"] = "no-store"
+            else:
+                resp.headers["Cache-Control"] = "no-cache"          # l'appli (et le relais Cloudflare) revérifie toujours : plus de vieille version
             return resp
 
         app = web.Application(middlewares=[headers], client_max_size=16 * 1024 * 1024)

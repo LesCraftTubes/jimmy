@@ -124,3 +124,8 @@ button.title{background:none;border:0;text-align:left;padding:0;color:inherit}
 .viewer .vbar{display:flex;gap:10px}
 .viewer .vbar a,.viewer .vbar button{padding:10px 16px;border-radius:10px;font-size:.95rem;text-decoration:none}
 .viewer .vbar a{background:var(--accent2);color:#fff}
+
+/* Jimmy / IA locale : une étiquette et une couleur par auteur */
+.m.assistant{--lc:var(--accent)}
+.m.assistant .who{font-size:.68rem;font-weight:700;letter-spacing:.06em;color:var(--lc);margin-bottom:3px}
+.m.assistant.local{border-color:var(--lc);border-left:3px solid var(--lc);background:color-mix(in srgb,var(--lc) 9%,var(--panel2))}

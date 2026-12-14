@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 2.7.3
+
+- **Sur le téléphone, on distingue enfin Jimmy et l'IA locale.** Chaque réponse porte maintenant une étiquette : « JIMMY » ou « NOM · IA LOCALE » (avec la couleur de l'IA locale). Les dialogues entre les deux montrent « qui → à qui ». Fini aussi les messages de l'IA locale envoyés en double.
+- **Les images sont bien intégrées à la discussion du téléphone, et le bouton 🖼 ouvre la galerie.** Testé dans un vrai navigateur (images chargées, galerie ouverte).
+- L'appli mobile se recharge toujours à jour : plus aucun fichier de l'appli n'est gardé en cache par le téléphone ni par le relais Internet.
+
 ## 2.7.2
 
 - **Les images s'affichent vraiment sur le téléphone.** L'appli mobile pouvait rester bloquée sur une ancienne version gardée en cache (ou restée ouverte en arrière-plan) qui ignorait les images. Maintenant, dès qu'elle se reconnecte au PC, elle vérifie la version de Jimmy et se met à jour toute seule (un seul rechargement automatique).

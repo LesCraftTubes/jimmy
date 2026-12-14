@@ -1286,7 +1286,10 @@ class JimmyWindow(QMainWindow):
             self.status_lbl.setText(STATUS_TEXT.get(state, ""))
 
     def add_message(self, role: str, text: str) -> None:
-        self._remote_emit({"type": "message", "role": role, "text": text})
+        ev = {"type": "message", "role": role, "text": text}
+        if role == "local":
+            ev["name"], ev["color"] = self._local_name(), self._local_color()
+        self._remote_emit(ev)
         if role == "user":
             self.chat.add_user(text)
         elif role == "local":
@@ -1790,7 +1793,6 @@ class JimmyWindow(QMainWindow):
         show = bool(text) and not (handoff and auto and reason in ("refus", "indisponible", "erreur"))
         speak = bool(show and not handoff and self.btn_voice.isChecked() and not self._remote_turn)
         if show and not speak:
-            self._remote_emit({"type": "message", "role": "assistant", "text": text})
             self.add_message("local", text)
         self._last_reply = ""
         if text and not handoff:
@@ -1798,7 +1800,7 @@ class JimmyWindow(QMainWindow):
             self._local_ctx = (self._local_ctx + [f"à « {self._local_last_q[:100]} » elle a répondu : {text[:240]}"])[-3:]
         if speak:
             # L'IA locale parle avec SA voix (le texte s'écrit au rythme de la voix, comme pour Jimmy)
-            self._remote_emit({"type": "message", "role": "assistant", "text": text})
+            self._remote_emit({"type": "message", "role": "local", "text": text, "name": self._local_name(), "color": self._local_color()})
             self._keep_local(text)
             self.speaker.voice_override = str(self.cfg.get("local_voice") or "Éloïse")
             self.busy = True
@@ -1837,7 +1839,8 @@ class JimmyWindow(QMainWindow):
         name = self._local_name()
         names = {"local": name, "jimmy": "Jimmy"}
         self._keep("dialog", frm=frm, to=to, text=text)
-        self._remote_emit({"type": "message", "role": "assistant", "text": f"{names[frm]} \u2192 {names[to]} : {text}"})
+        self._remote_emit({"type": "message", "role": "local" if frm == "local" else "assistant", "text": text, "name": names[frm], "to": names[to],
+                           "color": self._local_color() if frm == "local" else ""})
         if hasattr(self.chat, "add_dialog"):
             self.chat.add_dialog(frm, to, names[frm], names[to], text, self._local_color() if frm == "local" else "")
         else:

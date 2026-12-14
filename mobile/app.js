@@ -133,10 +133,23 @@
     else if (e.target.closest('#btn-gclose')) $('#gallery').hidden = true;
     else if (e.target.closest('#viewer-close')) $('#viewer').hidden = true;
   });
-  function addBubble(role, text) {
+  // role : user | assistant (Jimmy) | local (IA locale, avec son nom et sa couleur) | system
+  function addBubble(role, text, ev) {
     const d = document.createElement('div');
-    d.className = 'm ' + role;
-    if (role === 'assistant') d.innerHTML = md(text); else d.textContent = text;
+    const isAi = role === 'assistant' || role === 'local';
+    d.className = 'm ' + (isAi ? 'assistant ' : '') + role;
+    if (isAi) {
+      const who = document.createElement('div');
+      who.className = 'who';
+      const name = (ev && ev.name) || (role === 'local' ? 'IA locale' : 'Jimmy');
+      who.textContent = role === 'local' ? name.toUpperCase() + ' · IA LOCALE' : name.toUpperCase();
+      if (ev && ev.to) who.textContent += ' → ' + ev.to;
+      if (role === 'local' && ev && /^#[0-9a-fA-F]{6}$/.test(ev.color || '')) d.style.setProperty('--lc', ev.color);
+      d.appendChild(who);
+      const body = document.createElement('div');
+      body.innerHTML = md(text);
+      d.appendChild(body);
+    } else d.textContent = text;
     chat.appendChild(d);
     scrollDown();
   }
@@ -202,7 +215,7 @@
         stepBox = null; gallery = [];
         (ev.gallery || []).forEach(remember);
         (ev.history || []).forEach((h) => {
-          if (h.type === 'message') addBubble(h.role, h.text);
+          if (h.type === 'message') addBubble(h.role, h.text, h);
           else if (h.type === 'system') addBubble('system', h.text);
           else if (h.type === 'step') addStep(h.text);
           else if (h.type === 'image') addImage(h);
@@ -214,7 +227,7 @@
         break;
       case 'state': applyState(ev); ui(); break;
       case 'message':
-        addBubble(ev.role, ev.text);
+        addBubble(ev.role, ev.text, ev);
         if (ev.role === 'assistant') afterReply(ev.text);
         break;
       case 'system': addBubble('system', ev.text); break;
