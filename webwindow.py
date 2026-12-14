@@ -1036,6 +1036,8 @@ class WebJimmyWindow(W.JimmyWindow):
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(f).toString() if ok else "", "file": f, "caption": it.get("caption", ""),
                        "who": who, "name": "Jimmy" if who == "jimmy" else self._local_name(), "replay": True, "missing": not ok,
                        "before": bool(it.get("before"))})
+        if ok:
+            self.remote_image(f, str(it.get("caption", "")), who)
 
     def _replay_feed(self, sid) -> None:
         from PySide6.QtCore import QUrl as _QUrl2
@@ -1065,6 +1067,7 @@ class WebJimmyWindow(W.JimmyWindow):
         self.jsb.emit({"t": "image", "src": _QUrl.fromLocalFile(path).toString(), "file": path, "caption": caption, "who": who,
                        "name": "Jimmy" if who == "jimmy" else self._local_name(), "before": before})
         self._keep("image", file=path, caption=caption, who=who, before=before)
+        self.remote_image(path, caption, who)
 
     def _on_live_thumb(self, path: str, url: str, title: str) -> None:
         """Une page vient de s'ouvrir dans le navigateur d'Aurélie : sa vignette va dans l'activité en direct (pas dans la discussion)."""

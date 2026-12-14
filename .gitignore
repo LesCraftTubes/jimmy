@@ -57,3 +57,8 @@ _build_v2.log
 ocr.ps1
 
 site.json
+
+# données privées (historique des discussions, pièces jointes, tunnel)
+extras/
+pieces_jointes/
+tunnel/

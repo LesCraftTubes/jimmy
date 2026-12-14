@@ -26,7 +26,7 @@ from config import app_dir, data_dir
 PAIR_TTL = 600               # secondes de validité d'un code de jumelage
 PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # sans O/0/I/1/L : lisible à la main
 MAX_TEXT = 20000
-HISTORY_MAX = 200
+HISTORY_MAX = 400
 
 
 def lan_ip() -> str:
@@ -71,6 +71,7 @@ class RemoteServer:
         self.error = ""
         self.running = False
         self.on_change = None                     # appelé quand les appareils ou l'état changent (pour la fenêtre de réglages)
+        self._images: dict[str, str] = {}         # id -> chemin des images envoyées dans la discussion (seules celles-ci sont servies)
 
     # ------------------------------------------------------------- appareils
     def _load(self) -> list:
@@ -178,8 +179,26 @@ class RemoteServer:
 
     def _auth(self, request: web.Request):
         h = request.headers.get("Authorization", "")
-        token = h[7:] if h.startswith("Bearer ") else ""
+        token = h[7:] if h.startswith("Bearer ") else str(request.query.get("k", ""))   # les <img> ne peuvent pas envoyer d'en-tête
         return self._device_for(token)
+
+    # ------------------------------------------------------- images de la discussion (rendus, GIF, captures)
+    def image_event(self, path: str, caption: str = "", who: str = "jimmy") -> dict:
+        """Prépare l'événement « image » pour les téléphones : l'image reçoit un identifiant ; SEULES ces images sont servies."""
+        import hashlib
+        p = Path(path)
+        iid = hashlib.sha1(str(p.resolve()).encode("utf-8", "replace")).hexdigest()[:20]
+        self._images[iid] = str(p)
+        return {"type": "image", "id": iid, "name": p.name, "caption": caption or "", "who": who or "jimmy"}
+
+    async def _img_handler(self, request: web.Request) -> web.StreamResponse:
+        if not self._auth(request):
+            return web.Response(status=401)
+        f = self._images.get(request.match_info.get("iid", ""))
+        if not f or not Path(f).is_file():
+            return web.Response(status=404)
+        disp = ("attachment" if request.query.get("dl") else "inline") + '; filename="' + Path(f).name.replace('"', "") + '"'
+        return web.FileResponse(f, headers={"Content-Disposition": disp, "Cache-Control": "private, max-age=86400"})
 
     async def _state_handler(self, request: web.Request) -> web.Response:
         if not self._auth(request):
@@ -229,8 +248,13 @@ class RemoteServer:
         if self.on_change:
             self.on_change()
         try:
+            gallery = []
+            try:
+                gallery = self.h.remote_gallery() if hasattr(self.h, "remote_gallery") else []
+            except Exception:  # noqa: BLE001
+                gallery = []
             await ws.send_json({"type": "hello", "device": dev["name"], "state": self.h.remote_snapshot(),
-                                "history": list(self._history)})
+                                "history": list(self._history), "gallery": gallery})
             async for m in ws:
                 if m.type != WSMsgType.TEXT:
                     continue
@@ -264,7 +288,7 @@ class RemoteServer:
     # ----------------------------------------------- événements vers les téléphones
     def emit(self, event: dict) -> None:
         """Envoie un événement à tous les téléphones (appelable depuis n'importe quel thread)."""
-        if event.get("type") in ("message", "system"):
+        if event.get("type") in ("message", "system", "step", "image"):
             self._history.append(event)
         elif event.get("type") == "clear":
             self._history.clear()
@@ -302,6 +326,7 @@ class RemoteServer:
         app.router.add_get("/api/state", self._state_handler)
         app.router.add_post("/api/transcribe", self._transcribe_handler)
         app.router.add_get("/ws", self._ws_handler)
+        app.router.add_get("/api/img/{iid}", self._img_handler)
         md = mobile_dir()
 
         async def index(request):

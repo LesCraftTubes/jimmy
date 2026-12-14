@@ -42,6 +42,7 @@
       <span id="status" class="status">Connexion…</span>
       <span id="convo" class="convo" hidden></span>
     </button>
+    <button id="btn-gallery" class="icon" aria-label="Images de la discussion">🖼</button>
     <button id="btn-convos" class="icon" aria-label="Discussions">☰</button>
     <button id="btn-menu" class="icon" aria-label="Réglages">⚙</button>
   </header>
@@ -68,6 +69,19 @@
   </footer>
 
   <!-- Discussions : les mêmes que sur le PC -->
+  <div id="gallery" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Images">
+      <h2>Images de la discussion</h2>
+      <p class="fine left">Touche une image pour l'ouvrir en grand, puis « Télécharger » pour la garder.</p>
+      <div id="gallery-grid" class="ggrid"></div>
+      <div class="actions"><button type="button" id="btn-gclose" class="primary">Fermer</button></div>
+    </div>
+  </div>
+  <div id="viewer" class="viewer" hidden>
+    <img id="viewer-img" alt="">
+    <p id="viewer-cap"></p>
+    <div class="vbar"><a id="viewer-dl" class="primary" download>⬇ Télécharger</a><button type="button" id="viewer-close">Fermer</button></div>
+  </div>
   <div id="convos" class="sheet" hidden>
     <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Discussions">
       <h2>Discussions</h2>

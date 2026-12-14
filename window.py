@@ -1182,6 +1182,25 @@ class JimmyWindow(QMainWindow):
                 "sessions": self._sessions_cache, "current": self.bridge.session_id or ""}
 
     # Appelés depuis le thread du serveur : ils se contentent d'émettre un signal Qt.
+    def remote_image(self, path: str, caption: str = "", who: str = "jimmy") -> None:
+        """Une image vient d'être affichée dans la discussion : le téléphone la reçoit aussi (on peut la voir et la télécharger)."""
+        if self.remote is None or not path or not Path(path).is_file():
+            return
+        self._remote_emit(self.remote.image_event(path, caption, who))
+
+    def remote_gallery(self) -> list:
+        """Toutes les images de la discussion ouverte (même anciennes), pour la galerie du téléphone. Appelé depuis le fil du serveur."""
+        sid = self.bridge.session_id
+        if not sid or self.remote is None:
+            return []
+        out = []
+        for it in self._history_items(sid):
+            if it.get("kind") == "image":
+                f = str(it.get("file", ""))
+                if f and Path(f).is_file():
+                    out.append(self.remote.image_event(f, str(it.get("caption", "")), str(it.get("who", "jimmy"))))
+        return out[-300:]
+
     def remote_send(self, text: str) -> None:
         self.sig.remote_send.emit(text)
 

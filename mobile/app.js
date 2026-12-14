@@ -70,6 +70,61 @@
     return html;
   }
   function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+  // ---------------------------------------------------------- étapes (regroupées et numérotées) et images
+  let stepBox = null;
+  function addStep(text) {
+    if (!stepBox || stepBox !== chat.lastElementChild) {
+      stepBox = document.createElement('div');
+      stepBox.className = 'm steps';
+      stepBox.innerHTML = '<div class="steps-h">Étapes <span class="n">0</span></div><ol></ol>';
+      chat.appendChild(stepBox);
+    }
+    const li = document.createElement('li');
+    li.textContent = text;
+    stepBox.querySelector('ol').appendChild(li);
+    stepBox.querySelector('.n').textContent = stepBox.querySelectorAll('li').length;
+    scrollDown();
+  }
+  const imgUrl = (id, dl) => '/api/img/' + encodeURIComponent(id) + '?k=' + encodeURIComponent(token || '') + (dl ? '&dl=1' : '');
+  let gallery = [];
+  function remember(ev) { if (!gallery.some((g) => g.id === ev.id)) gallery.push(ev); }
+  function addImage(ev) {
+    remember(ev);
+    const d = document.createElement('div');
+    d.className = 'm image';
+    const img = document.createElement('img');
+    img.src = imgUrl(ev.id); img.alt = ev.caption || ev.name || 'image'; img.loading = 'lazy';
+    img.addEventListener('load', scrollDown);
+    img.addEventListener('click', () => openViewer(ev));
+    d.appendChild(img);
+    const bar = document.createElement('div'); bar.className = 'imgbar';
+    const cap = document.createElement('span'); cap.textContent = ev.caption || ev.name || '';
+    const a = document.createElement('a'); a.href = imgUrl(ev.id, true); a.setAttribute('download', ev.name || 'image'); a.textContent = '⬇';
+    a.className = 'dl'; a.title = 'Télécharger';
+    bar.appendChild(cap); bar.appendChild(a); d.appendChild(bar);
+    chat.appendChild(d);
+    scrollDown();
+  }
+  function openViewer(ev) {
+    $('#viewer-img').src = imgUrl(ev.id);
+    $('#viewer-cap').textContent = ev.caption || ev.name || '';
+    const a = $('#viewer-dl'); a.href = imgUrl(ev.id, true); a.setAttribute('download', ev.name || 'image');
+    $('#viewer').hidden = false;
+  }
+  function renderGallery() {
+    const g = $('#gallery-grid'); g.innerHTML = '';
+    if (!gallery.length) { g.innerHTML = '<p class="hint">Aucune image dans cette discussion pour le moment.</p>'; return; }
+    gallery.slice().reverse().forEach((ev) => {
+      const im = document.createElement('img'); im.src = imgUrl(ev.id); im.loading = 'lazy'; im.alt = ev.caption || '';
+      im.addEventListener('click', () => openViewer(ev));
+      g.appendChild(im);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#btn-gallery')) { renderGallery(); $('#gallery').hidden = false; }
+    else if (e.target.closest('#btn-gclose')) $('#gallery').hidden = true;
+    else if (e.target.closest('#viewer-close')) $('#viewer').hidden = true;
+  });
   function addBubble(role, text) {
     const d = document.createElement('div');
     d.className = 'm ' + role;
@@ -135,7 +190,14 @@
       case 'hello':
         connected = true; retry = 0;
         chat.innerHTML = '';
-        (ev.history || []).forEach((h) => { if (h.type === 'message') addBubble(h.role, h.text); else if (h.type === 'system') addBubble('system', h.text); });
+        stepBox = null; gallery = [];
+        (ev.gallery || []).forEach(remember);
+        (ev.history || []).forEach((h) => {
+          if (h.type === 'message') addBubble(h.role, h.text);
+          else if (h.type === 'system') addBubble('system', h.text);
+          else if (h.type === 'step') addStep(h.text);
+          else if (h.type === 'image') addImage(h);
+        });
         applyState(ev.state || {});
         setSessions((ev.state || {}).sessions, (ev.state || {}).current);
         $('#about').textContent = 'Relié à « ' + (ev.state && ev.state.pc ? ev.state.pc : 'ton PC') + ' » · ' + (ev.device || '');
@@ -149,10 +211,11 @@
       case 'system': addBubble('system', ev.text); break;
       case 'step': {
         $('#working-text').textContent = ev.text;
-        addBubble('step', ev.text);
+        addStep(ev.text);
         break;
       }
-      case 'clear': chat.innerHTML = ''; break;
+      case 'image': addImage(ev); break;
+      case 'clear': chat.innerHTML = ''; stepBox = null; gallery = []; break;
       default: break;
     }
   }

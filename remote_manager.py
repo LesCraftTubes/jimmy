@@ -140,3 +140,6 @@ class RemoteManager(QObject):
 
     def emit(self, event: dict) -> None:
         self.server.emit(event)
+
+    def image_event(self, path: str, caption: str = "", who: str = "jimmy") -> dict:
+        return self.server.image_event(path, caption, who)
