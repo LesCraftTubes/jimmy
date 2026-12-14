@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 2.7.5
+
+- **Boutons Fermer et Télécharger bien visibles** sur l'appli mobile (galerie d'images et vue agrandie) : texte blanc sur fond coloré, contraste net.
+
 ## 2.7.4
 
 - **Les images et la galerie arrivent enfin sur le téléphone.** La vraie cause : le relais Internet (Cloudflare) gardait en mémoire plusieurs heures une ancienne version de l'appli mobile, quoi que fasse le téléphone (même après désinstallation). Les fichiers de l'appli portent maintenant le numéro de version dans leur adresse : à chaque mise à jour de Jimmy, le téléphone reçoit forcément la bonne version.

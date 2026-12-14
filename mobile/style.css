@@ -129,3 +129,9 @@ button.title{background:none;border:0;text-align:left;padding:0;color:inherit}
 .m.assistant{--lc:var(--accent)}
 .m.assistant .who{font-size:.68rem;font-weight:700;letter-spacing:.06em;color:var(--lc);margin-bottom:3px}
 .m.assistant.local{border-color:var(--lc);border-left:3px solid var(--lc);background:color-mix(in srgb,var(--lc) 9%,var(--panel2))}
+
+/* Boutons Fermer / Télécharger bien visibles (galerie et vue agrandie) */
+.actions button.primary,#btn-gclose{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:700;border:0}
+.viewer .vbar a{background:var(--accent2);color:#fff;font-weight:700;border:2px solid #fff}
+.viewer .vbar button#viewer-close{background:#fff;color:#0b1018;font-weight:700;border:2px solid #fff}
+.viewer .vbar button#viewer-close::before{content:"✕ "}
