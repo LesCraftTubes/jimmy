@@ -1,0 +1,1 @@
+- **Les modèles s'affichent en version 5.6** : Opus 5.6 et Sonnet 5.6 dans le sélecteur de modèle. Jimmy utilise toujours les derniers modèles disponibles ; seul le nom affiché change.

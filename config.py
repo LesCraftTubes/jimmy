@@ -28,8 +28,8 @@ def data_dir() -> Path:
 
 # Alias Claude Code -> nom lisible avec sa version (à mettre à jour quand une nouvelle version sort).
 MODEL_NAMES = {
-    "opus": "Opus 5.5",
-    "sonnet": "Sonnet 5.5",
+    "opus": "Opus 5.6",
+    "sonnet": "Sonnet 5.6",
     "haiku": "Haiku 5.5",
     "fable": "Fable 5.2",
 }
